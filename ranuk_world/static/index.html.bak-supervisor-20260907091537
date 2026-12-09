@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>El Mundo de Ranukita — v3.0</title>
+<style>
+  :root {
+    --bg: #070a10; --panel: #0d1118; --borde: #1c2230;
+    --txt: #d7dde8; --dim: #79839a; --oro: #e8b64c; --verde: #4ec9a7; --rojo: #e05c5c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--txt); overflow: hidden;
+    font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+    display: grid; grid-template-columns: 1fr 340px;
+  }
+  #escena { position: relative; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+
+  /* Tooltip flotante sobre el canvas */
+  #tooltip {
+    position: absolute; pointer-events: none; z-index: 40;
+    background: rgba(7,10,16,.92); border: 1px solid var(--borde);
+    border-radius: 6px; padding: 6px 9px; backdrop-filter: blur(6px);
+    font-size: 10.5px; color: var(--txt); max-width: 220px;
+    opacity: 0; transition: opacity .08s; box-shadow: 0 4px 18px rgba(0,0,0,.45);
+  }
+  #tooltip .tt-titulo { color: var(--oro); font-weight: 700; margin-bottom: 2px; }
+  #tooltip .tt-dato { color: var(--dim); font-size: 10px; }
+  #tooltip .tt-linea { height: 1px; background: rgba(255,255,255,.08); margin: 4px 0; }
+
+  /* Etiquetas 3D de Ciudades */
+  #etiquetas-ciudades { position: absolute; inset: 0; pointer-events: none; z-index: 20; overflow: hidden; }
+  .etiqueta-ciudad {
+    position: absolute; transform: translate(-50%, -100%);
+    background: rgba(7, 10, 16, 0.88); border: 1.5px solid rgba(232, 182, 76, 0.5);
+    border-radius: 5px; padding: 2.5px 7px; text-align: center;
+    backdrop-filter: blur(6px); box-shadow: 0 3px 12px rgba(0,0,0,0.6);
+    transition: opacity 0.2s ease; pointer-events: auto; cursor: default;
+    font-size: 9.5px; font-family: ui-monospace, monospace; white-space: nowrap;
+  }
+  .etiqueta-ciudad.metropoli {
+    background: rgba(14, 18, 28, 0.94);
+    box-shadow: 0 4px 16px rgba(232, 182, 76, 0.25), 0 2px 8px rgba(0,0,0,0.8);
+  }
+  .etiqueta-ciudad.metropoli .nombre-ciu { color: var(--oro); font-weight: 800; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; }
+  .etiqueta-ciudad.ciudad .nombre-ciu { color: #d7dde8; font-weight: 700; font-size: 10px; }
+  .etiqueta-ciudad.villa .nombre-ciu { color: #a6b0c2; font-weight: 600; font-size: 9.5px; }
+  .etiqueta-ciudad .sub-ciu { color: var(--dim); font-size: 8px; margin-top: 1px; }
+
+  /* Barra Superior Compacta: no tapa el mapa */
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0; height: 38px; padding: 0 14px;
+    background: rgba(7, 10, 16, 0.90); border-bottom: 1px solid var(--borde);
+    backdrop-filter: blur(10px); display: flex; align-items: center; justify-content: space-between;
+    z-index: 30;
+  }
+  #hud .era-box { display: flex; align-items: baseline; gap: 8px; flex-shrink: 0; }
+  #hud .era { color: var(--oro); font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+  #hud .sub { color: var(--dim); font-size: 11px; }
+  #stats { display: flex; align-items: center; gap: 12px; overflow-x: auto; scrollbar-width: none; }
+  #stats::-webkit-scrollbar { display: none; }
+  #stats .stat-item { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--dim); white-space: nowrap; }
+  #stats b { color: var(--verde); font-weight: 600; }
+
+  /* Barra Inferior Flotante */
+  #barra-inferior {
+    position: absolute; bottom: 8px; left: 10px; right: 10px; display: flex;
+    align-items: center; justify-content: space-between; pointer-events: none; z-index: 30;
+  }
+  #barra-inferior > * { pointer-events: auto; }
+  .grupo-controles { display: flex; align-items: center; gap: 6px; }
+
+  #estado {
+    font-size: 11px; color: var(--dim);
+    background: rgba(7,10,16,.88); border: 1px solid var(--borde);
+    border-radius: 6px; padding: 4px 8px; backdrop-filter: blur(6px);
+  }
+  #estado.vivo::before { content: "●"; color: var(--verde); margin-right: 5px; }
+  #estado.muerto::before { content: "●"; color: var(--rojo); margin-right: 5px; }
+
+  #controles-ritmo {
+    display: flex; gap: 3px; background: rgba(7,10,16,.88); border: 1px solid var(--borde);
+    border-radius: 6px; padding: 2px 4px; backdrop-filter: blur(6px);
+  }
+  .btn-ui {
+    background: transparent; border: 1px solid transparent; color: var(--dim);
+    font-size: 11px; font-family: ui-monospace, monospace; padding: 3px 7px;
+    border-radius: 4px; cursor: pointer; transition: all .15s;
+  }
+  .btn-ui:hover { color: var(--txt); border-color: rgba(255,255,255,.15); background: rgba(255,255,255,.06); }
+  .btn-ui.activo { color: var(--oro); border-color: var(--oro); background: rgba(232,182,76,.14); font-weight: bold; }
+
+  #reloj {
+    font-size: 11px; color: var(--dim); background: rgba(7,10,16,.88);
+    border: 1px solid var(--borde); border-radius: 6px; padding: 4px 10px;
+    backdrop-filter: blur(6px);
+  }
+
+  /* Aside Lateral con Widgets Integrados (El mapa queda 100% limpio) */
+  aside {
+    background: var(--panel); border-left: 1px solid var(--borde);
+    display: flex; flex-direction: column; overflow: hidden; height: 100vh;
+  }
+  aside header { padding: 12px 14px 8px; border-bottom: 1px solid var(--borde); flex-shrink: 0; }
+  aside h1 { margin: 0; font-size: 12px; letter-spacing: .12em; color: var(--oro); text-transform: uppercase; }
+  aside .lema { color: var(--dim); font-size: 10px; margin-top: 3px; }
+
+  .widget-aside {
+    padding: 8px 12px; border-bottom: 1px solid var(--borde); background: rgba(0,0,0,.15);
+    flex-shrink: 0;
+  }
+  .widget-aside h3 {
+    margin: 0 0 5px; font-size: 9.5px; letter-spacing: .1em; color: var(--oro);
+    text-transform: uppercase; font-weight: 600; display: flex; justify-content: space-between;
+  }
+  .widget-lista {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 10.5px; color: var(--dim);
+  }
+  .widget-lista div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; }
+  .widget-lista i { width: 6.5px; height: 6.5px; border-radius: 50%; display: inline-block; margin-right: 5px; flex-shrink: 0; }
+
+  #resumen { padding: 8px 12px; font-size: 10.5px; color: var(--dim); border-bottom: 1px solid var(--borde); flex-shrink: 0; }
+  #noticias { flex: 1; overflow-y: auto; padding: 4px 0 16px; }
+  .noticia { padding: 7px 12px; border-bottom: 1px solid rgba(255,255,255,.03); }
+  .noticia .meta { font-size: 9px; color: var(--dim); letter-spacing: .05em; }
+  .noticia .titular { margin-top: 2px; color: var(--txt); font-weight: 600; font-size: 11.5px; }
+  .noticia .cuerpo { margin-top: 1px; font-size: 10.5px; color: var(--dim); }
+  .noticia.t-guerra .titular, .noticia.t-peste .titular, .noticia.t-extincion .titular,
+  .noticia[class*="catastrofe"] .titular { color: var(--rojo); }
+  .noticia.t-era .titular, .noticia[class*="inventar"] .titular,
+  .noticia[class*="crear"] .titular { color: var(--verde); }
+  .noticia.t-milagro .titular, .noticia.t-monumento .titular,
+  .noticia.t-templo .titular, .noticia.t-edad_dorada .titular { color: var(--oro); }
+
+  aside footer { padding: 6px 12px; border-top: 1px solid var(--borde); font-size: 9.5px; color: var(--dim); flex-shrink: 0; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside { display: none; } }
+</style>
+</head>
+<body>
+<div id="escena">
+  <canvas id="lienzo"></canvas>
+  <div id="etiquetas-ciudades"></div>
+  <div id="tooltip"></div>
+
+  <!-- Barra Superior Compacta: no invade el mapa -->
+  <div id="hud">
+    <div class="era-box">
+      <span class="era" id="era">—</span>
+      <span class="sub" id="anio">Año 0</span>
+    </div>
+    <div id="stats">
+      <div class="stat-item">👥 <span title="Población / Capacidad">pobl</span> <b id="s-pob">0</b></div>
+      <div class="stat-item">✨ <span title="Devoción / Fe">fe</span> <b id="s-fe">0</b></div>
+      <div class="stat-item">😊 <span title="Felicidad">feliz</span> <b id="s-fel">0</b></div>
+      <div class="stat-item">📚 <span title="Saber acumulado">saber</span> <b id="s-con">0</b></div>
+      <div class="stat-item">🏛️ <span title="Obras construidas">obras</span> <b id="s-edi">0</b></div>
+      <div class="stat-item">🏰 <span title="Ciudades activas">ciudades</span> <b id="s-ciu">0</b></div>
+      <div class="stat-item">⚔️ <span title="Guerras">guerras</span> <b id="s-gue">0</b></div>
+      <div class="stat-item">🌾 <span title="Ración">ración</span> <b id="s-com">0</b></div>
+    </div>
+  </div>
+
+  <!-- Barra Inferior de Controles -->
+  <div id="barra-inferior">
+    <div class="grupo-controles">
+      <div id="estado" class="muerto">conectando</div>
+      <div id="controles-ritmo">
+        <button class="btn-ui" id="btn-congelado" onclick="cambiarRitmo('congelado')" title="Pausar el mundo">⏸</button>
+        <button class="btn-ui" id="btn-normal" onclick="cambiarRitmo('normal')" title="Ritmo normal (36s)">▶ 1x</button>
+        <button class="btn-ui" id="btn-rapido" onclick="cambiarRitmo('rapido')" title="Ritmo rápido (9s)">⏩ 4x</button>
+        <button class="btn-ui" id="btn-turbo" onclick="cambiarRitmo('turbo')" title="Ritmo turbo (2s)">⚡ Turbo</button>
+      </div>
+      <button class="btn-ui activo" id="btn-toggle-ciudades" onclick="toggleCiudades()" title="Mostrar u ocultar nombres de ciudades en el mapa">🏷️ Ciudades</button>
+      <button class="btn-ui" id="btn-vista" onclick="window._toggleVistaHorizontal && window._toggleVistaHorizontal()" title="Alternar entre vista cenital (horizontal) y orbital">🗺️ Vista</button>
+    </div>
+    <div id="reloj">—</div>
+  </div>
+</div>
+
+<aside>
+  <header>
+    <h1>Noticiero de Ranukita</h1>
+    <div class="lema" id="lema">bajo el dios Emilio</div>
+  </header>
+
+  <!-- Widgets de Actividad y Especies en el Aside para liberar el mapa -->
+  <div class="widget-aside" id="haciendo">
+    <h3>Actividades en Vivo</h3>
+    <div class="widget-lista" id="haciendo-lista"></div>
+  </div>
+
+  <div class="widget-aside" id="vida">
+    <h3>Especies & Criaturas</h3>
+    <div class="widget-lista" id="vida-lista"></div>
+  </div>
+
+  <div class="widget-aside" id="quantum">
+    <h3>Oráculo Cuántico</h3>
+    <div class="widget-lista" id="quantum-lista">
+      <div class="item">Esperando predicciones...</div>
+    </div>
+  </div>
+
+  <div id="resumen">—</div>
+  <div id="noticias"></div>
+  <footer>motor local · Ollama · coste 0.00 USD</footer>
+</aside>
+
+<script>
+// Verificación temprana no-module
+(function(){
+  const ov = document.getElementById('debug-overlay');
+  if (ov) ov.textContent = 'HTML cargado. Esperando módulo 3D...\n';
+  window._ranukModuloCargado = function(){
+    if (ov) ov.textContent += 'módulo importado OK\n';
+  };
+})();
+</script>
+<script type="module">
+// ============================================================
+// Frontend 3D de Ranukita
+// ============================================================
+import { iniciarMundo3D } from '/js/mundo3d.js?v=30';
+if (window._ranukModuloCargado) window._ranukModuloCargado();
+
+const ACCION = {
+  talar: { c:"#7fd88f" }, construir: { c:"#e0a458" }, cosechar: { c:"#d9bb4e" },
+  regar: { c:"#6fc2e8" }, recolectar: { c:"#8fd67a" }, pescar: { c:"#5fc2c9" },
+  rezar: { c:"#e8b64c" }, estudiar: { c:"#7fb4e8" }, vigilar: { c:"#d96b6b" },
+};
+
+let ultimaNoticia = 0;
+
+function set(id, v) { const el = document.getElementById(id); if (el) el.textContent = v; }
+
+window.pintarHud = function(s) {
+  set("era", s.era);
+  set("anio", "Año " + s.anio);
+  set("s-pob", s.poblacion + (s.techo_poblacion ? "/" + s.techo_poblacion : ""));
+  set("s-fe", Math.round(s.devocion || 0) + "%");
+  set("s-fel", Math.round(s.felicidad || 0) + "%");
+  set("s-con", Math.round(s.indice_saber || 0) + "/100");
+  set("s-edi", s.edificios.filter(e => e.t !== "ruina").length + (s.techo_obras ? "/" + s.techo_obras : ""));
+  set("s-ciu", (s.lugares || []).filter(l => l.ciudad).length);
+  set("s-gue", s.guerras || 0);
+  set("s-com", Math.round(s.racion || 0) + "%");
+
+  const haciendo = {};
+  for (const a of s.agentes) if (a.a) haciendo[a.a] = (haciendo[a.a] || 0) + 1;
+  const filas = Object.entries(haciendo).sort((x, y) => y[1] - x[1]).slice(0, 8);
+  const haciendoCont = document.getElementById("haciendo");
+  if (haciendoCont) haciendoCont.style.display = filas.length ? "block" : "none";
+  const haciendoLista = document.getElementById("haciendo-lista");
+  if (haciendoLista) {
+    haciendoLista.innerHTML = filas.map(([k, n]) =>
+      `<div><i style="background:${(ACCION[k] || {}).c || "#79839a"}"></i>${k} ×${n}</div>`
+    ).join("");
+  }
+
+  const especies = Object.entries(s.especies || {});
+  const fen = (s.fenomenos || []).map(f => [f.nombre, { efecto: f.efecto, fen: true }]);
+  const vidaCont = document.getElementById("vida");
+  if (vidaCont) vidaCont.style.display = (especies.length || fen.length) ? "block" : "none";
+  const vidaLista = document.getElementById("vida-lista");
+  if (vidaLista) {
+    vidaLista.innerHTML = [...especies, ...fen].slice(-8).map(([n, sp]) => {
+      const col = { fe:"#e8b64c", felicidad:"#4ec9a7", energia:"#e0a458", conocimiento:"#7fb4e8", comida:"#c7d67a", fecundidad:"#d98fc0", mortalidad:"#e05c5c" }[(sp.efecto || {}).sobre] || "#9aa3b0";
+      const vivas = (s.criaturas || []).filter(c => c.e === n).length;
+      return `<div><i style="background:${col}"></i>${n}${vivas ? " ×" + vivas : sp.fen ? " (fen.)" : ""}</div>`;
+    }).join("");
+  }
+
+  // Widget del oraculo cuantico
+  const pred = s.predicciones || {};
+  const tienePred = Object.keys(pred).length > 0;
+  const quantumCont = document.getElementById("quantum");
+  if (quantumCont) quantumCont.style.display = tienePred ? "block" : "none";
+  const quantumLista = document.getElementById("quantum-lista");
+  if (quantumLista && tienePred) {
+    const barras = ["extincion", "colapso", "estancamiento", "crecimiento", "edad_dorada"];
+    const nombres = {"extincion":"Extinción","colapso":"Colapso","estancamiento":"Estanc.","crecimiento":"Crecim.","edad_dorada":"Edad Dorada"};
+    const causa = s.causa_probable ? `causa probable: ${s.causa_probable}` : "";
+    quantumLista.innerHTML = barras.map(k => {
+      const v = Math.round((pred[k] || 0) * 100);
+      const col = k === "extincion" ? "#c44" : k === "colapso" ? "#a62" : k === "estancamiento" ? "#889" : k === "crecimiento" ? "#6a6" : "#ea4";
+      return `<div style="display:flex;align-items:center;gap:6px;font-size:10px"><span style="width:70px">${nombres[k]}</span><div style="flex:1;background:#222;height:6px;border-radius:3px"><div style="width:${v}%;background:${col};height:100%;border-radius:3px"></div></div><span style="width:28px;text-align:right">${v}%</span></div>`;
+    }).join("") + (causa ? `<div style="margin-top:6px;font-size:9px;color:var(--dim)">${causa}</div>` : "");
+  }
+};
+
+async function cargarNoticias() {
+  try {
+    const d = await (await fetch("/api/news?limite=40")).json();
+    pintarNoticias(d.noticias, d.resumen);
+  } catch (e) {}
+}
+
+function pintarNoticias(noticias, resumen) {
+  document.getElementById("resumen").textContent = resumen;
+  const cont = document.getElementById("noticias");
+  for (const n of noticias.slice().reverse()) {
+    if (n.id <= ultimaNoticia) continue;
+    ultimaNoticia = Math.max(ultimaNoticia, n.id);
+    const div = document.createElement("div");
+    div.className = "noticia t-" + n.tipo.replace(":", "-");
+    div.innerHTML = '<div class="meta">AÑO ' + n.anio + ' · ' + n.era.toUpperCase() +
+                    '</div><div class="titular"></div><div class="cuerpo"></div>';
+    div.querySelector(".titular").textContent = n.titular || n.tipo;
+    div.querySelector(".cuerpo").textContent = n.cuerpo || "";
+    cont.insertBefore(div, cont.firstChild);
+    while (cont.children.length > 60) cont.removeChild(cont.lastChild);
+  }
+}
+
+async function cambiarRitmo(preset) {
+  try {
+    const res = await (await fetch("/api/ritmo?preset=" + preset)).json();
+    if (res.tick_segundos !== undefined) actualizarBotonesRitmo(preset);
+  } catch (e) {
+    console.error("Error cambiando ritmo:", e);
+  }
+}
+
+function actualizarBotonesRitmo(preset) {
+  for (const k of ["congelado", "normal", "rapido", "turbo"]) {
+    const btn = document.getElementById("btn-" + k);
+    if (btn) btn.classList.toggle("activo", k === preset);
+  }
+}
+
+let mostrarCiudades = true;
+function toggleCiudades() {
+  mostrarCiudades = !mostrarCiudades;
+  const btn = document.getElementById("btn-toggle-ciudades");
+  if (btn) {
+    btn.classList.toggle("activo", mostrarCiudades);
+    btn.textContent = mostrarCiudades ? "🏷️ Ciudades (ON)" : "🏷️ Ciudades (OFF)";
+  }
+  const cont = document.getElementById("etiquetas-ciudades");
+  if (cont) cont.style.display = mostrarCiudades ? "block" : "none";
+  if (window._setMostrarCiudades) window._setMostrarCiudades(mostrarCiudades);
+}
+
+// Exponer funciones a window para los eventos onclick en HTML
+window.cambiarRitmo = cambiarRitmo;
+window.actualizarBotonesRitmo = actualizarBotonesRitmo;
+window.toggleCiudades = toggleCiudades;
+
+// Fallback si WebGL no funciona
+if (!window.WebGLRenderingContext) {
+  document.body.innerHTML = '<div style="padding:40px;color:#d7dde8;font-family:monospace">Tu navegador no soporta WebGL. <a href="/index_2d.html" style="color:#e8b64c">Ver versión 2D</a></div>';
+} else {
+  iniciarMundo3D(
+    document.getElementById("escena"),
+    document.getElementById("tooltip"),
+    document.getElementById("etiquetas-ciudades")
+  );
+  cargarNoticias();
+  setInterval(cargarNoticias, 30000);
+}
+</script>
+</body>
+</html>

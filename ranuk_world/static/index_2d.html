@@ -1,0 +1,2653 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>El Mundo de Ranukita — v3.0</title>
+<style>
+  :root {
+    --bg: #070a10; --panel: #0d1118; --borde: #1c2230;
+    --txt: #d7dde8; --dim: #79839a; --oro: #e8b64c; --verde: #4ec9a7; --rojo: #e05c5c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--txt); overflow: hidden;
+    font: 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+    display: grid; grid-template-columns: 1fr 340px;
+  }
+  #escena { position: relative; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+
+  /* Tooltip flotante sobre el canvas */
+  #tooltip {
+    position: absolute; pointer-events: none; z-index: 40;
+    background: rgba(7,10,16,.92); border: 1px solid var(--borde);
+    border-radius: 6px; padding: 6px 9px; backdrop-filter: blur(6px);
+    font-size: 10.5px; color: var(--txt); max-width: 220px;
+    opacity: 0; transition: opacity .08s; box-shadow: 0 4px 18px rgba(0,0,0,.45);
+  }
+  #tooltip .tt-titulo { color: var(--oro); font-weight: 700; margin-bottom: 2px; }
+  #tooltip .tt-dato { color: var(--dim); font-size: 10px; }
+  #tooltip .tt-linea { height: 1px; background: rgba(255,255,255,.08); margin: 4px 0; }
+
+  /* Barra Superior Compacta: no tapa el mapa */
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0; height: 38px; padding: 0 14px;
+    background: rgba(7, 10, 16, 0.90); border-bottom: 1px solid var(--borde);
+    backdrop-filter: blur(10px); display: flex; align-items: center; justify-content: space-between;
+    z-index: 30;
+  }
+  #hud .era-box { display: flex; align-items: baseline; gap: 8px; flex-shrink: 0; }
+  #hud .era { color: var(--oro); font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+  #hud .sub { color: var(--dim); font-size: 11px; }
+  #stats { display: flex; align-items: center; gap: 12px; overflow-x: auto; scrollbar-width: none; }
+  #stats::-webkit-scrollbar { display: none; }
+  #stats .stat-item { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--dim); white-space: nowrap; }
+  #stats b { color: var(--verde); font-weight: 600; }
+
+  /* Barra Inferior Flotante */
+  #barra-inferior {
+    position: absolute; bottom: 8px; left: 10px; right: 10px; display: flex;
+    align-items: center; justify-content: space-between; pointer-events: none; z-index: 30;
+  }
+  #barra-inferior > * { pointer-events: auto; }
+  .grupo-controles { display: flex; align-items: center; gap: 6px; }
+
+  #estado {
+    font-size: 11px; color: var(--dim);
+    background: rgba(7,10,16,.88); border: 1px solid var(--borde);
+    border-radius: 6px; padding: 4px 8px; backdrop-filter: blur(6px);
+  }
+  #estado.vivo::before { content: "●"; color: var(--verde); margin-right: 5px; }
+  #estado.muerto::before { content: "●"; color: var(--rojo); margin-right: 5px; }
+
+  #controles-ritmo {
+    display: flex; gap: 3px; background: rgba(7,10,16,.88); border: 1px solid var(--borde);
+    border-radius: 6px; padding: 2px 4px; backdrop-filter: blur(6px);
+  }
+  .btn-ui {
+    background: transparent; border: 1px solid transparent; color: var(--dim);
+    font-size: 11px; font-family: ui-monospace, monospace; padding: 3px 7px;
+    border-radius: 4px; cursor: pointer; transition: all .15s;
+  }
+  .btn-ui:hover { color: var(--txt); border-color: rgba(255,255,255,.15); background: rgba(255,255,255,.06); }
+  .btn-ui.activo { color: var(--oro); border-color: var(--oro); background: rgba(232,182,76,.14); font-weight: bold; }
+
+  #reloj {
+    font-size: 11px; color: var(--dim); background: rgba(7,10,16,.88);
+    border: 1px solid var(--borde); border-radius: 6px; padding: 4px 10px;
+    backdrop-filter: blur(6px);
+  }
+
+  /* Aside Lateral con Widgets Integrados (El mapa queda 100% limpio) */
+  aside {
+    background: var(--panel); border-left: 1px solid var(--borde);
+    display: flex; flex-direction: column; overflow: hidden; height: 100vh;
+  }
+  aside header { padding: 12px 14px 8px; border-bottom: 1px solid var(--borde); flex-shrink: 0; }
+  aside h1 { margin: 0; font-size: 12px; letter-spacing: .12em; color: var(--oro); text-transform: uppercase; }
+  aside .lema { color: var(--dim); font-size: 10px; margin-top: 3px; }
+
+  .widget-aside {
+    padding: 8px 12px; border-bottom: 1px solid var(--borde); background: rgba(0,0,0,.15);
+    flex-shrink: 0;
+  }
+  .widget-aside h3 {
+    margin: 0 0 5px; font-size: 9.5px; letter-spacing: .1em; color: var(--oro);
+    text-transform: uppercase; font-weight: 600; display: flex; justify-content: space-between;
+  }
+  .widget-lista {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; font-size: 10.5px; color: var(--dim);
+  }
+  .widget-lista div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; }
+  .widget-lista i { width: 6.5px; height: 6.5px; border-radius: 50%; display: inline-block; margin-right: 5px; flex-shrink: 0; }
+
+  #resumen { padding: 8px 12px; font-size: 10.5px; color: var(--dim); border-bottom: 1px solid var(--borde); flex-shrink: 0; }
+  #noticias { flex: 1; overflow-y: auto; padding: 4px 0 16px; }
+  .noticia { padding: 7px 12px; border-bottom: 1px solid rgba(255,255,255,.03); }
+  .noticia .meta { font-size: 9px; color: var(--dim); letter-spacing: .05em; }
+  .noticia .titular { margin-top: 2px; color: var(--txt); font-weight: 600; font-size: 11.5px; }
+  .noticia .cuerpo { margin-top: 1px; font-size: 10.5px; color: var(--dim); }
+  .noticia.t-guerra .titular, .noticia.t-peste .titular, .noticia.t-extincion .titular,
+  .noticia[class*="catastrofe"] .titular { color: var(--rojo); }
+  .noticia.t-era .titular, .noticia[class*="inventar"] .titular,
+  .noticia[class*="crear"] .titular { color: var(--verde); }
+  .noticia.t-milagro .titular, .noticia.t-monumento .titular,
+  .noticia.t-templo .titular, .noticia.t-edad_dorada .titular { color: var(--oro); }
+
+  aside footer { padding: 6px 12px; border-top: 1px solid var(--borde); font-size: 9.5px; color: var(--dim); flex-shrink: 0; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside { display: none; } }
+</style>
+</head>
+<body>
+<div id="escena">
+  <canvas id="lienzo"></canvas>
+  <div id="tooltip"></div>
+
+  <!-- Barra Superior Compacta: no invade el mapa -->
+  <div id="hud">
+    <div class="era-box">
+      <span class="era" id="era">—</span>
+      <span class="sub" id="anio">Año 0</span>
+    </div>
+    <div id="stats">
+      <div class="stat-item">👥 <span title="Población / Capacidad">pobl</span> <b id="s-pob">0</b></div>
+      <div class="stat-item">✨ <span title="Devoción / Fe">fe</span> <b id="s-fe">0</b></div>
+      <div class="stat-item">😊 <span title="Felicidad">feliz</span> <b id="s-fel">0</b></div>
+      <div class="stat-item">📚 <span title="Saber acumulado">saber</span> <b id="s-con">0</b></div>
+      <div class="stat-item">🏛️ <span title="Obras construidas">obras</span> <b id="s-edi">0</b></div>
+      <div class="stat-item">🏰 <span title="Ciudades activas">ciudades</span> <b id="s-ciu">0</b></div>
+      <div class="stat-item">⚔️ <span title="Guerras">guerras</span> <b id="s-gue">0</b></div>
+      <div class="stat-item">🌾 <span title="Ración">ración</span> <b id="s-com">0</b></div>
+    </div>
+  </div>
+
+  <!-- Barra Inferior de Controles -->
+  <div id="barra-inferior">
+    <div class="grupo-controles">
+      <div id="estado" class="muerto">conectando</div>
+      <div id="controles-ritmo">
+        <button class="btn-ui" id="btn-congelado" onclick="cambiarRitmo('congelado')" title="Pausar el mundo">⏸</button>
+        <button class="btn-ui" id="btn-normal" onclick="cambiarRitmo('normal')" title="Ritmo normal (36s)">▶ 1x</button>
+        <button class="btn-ui" id="btn-rapido" onclick="cambiarRitmo('rapido')" title="Ritmo rápido (9s)">⏩ 4x</button>
+        <button class="btn-ui" id="btn-turbo" onclick="cambiarRitmo('turbo')" title="Ritmo turbo (2s)">⚡ Turbo</button>
+      </div>
+      <button class="btn-ui activo" id="btn-toggle-ciudades" onclick="toggleCiudades()" title="Mostrar u ocultar nombres de ciudades en el mapa">🏷️ Ciudades</button>
+    </div>
+    <div id="reloj">—</div>
+  </div>
+</div>
+
+<aside>
+  <header>
+    <h1>Noticiero de Ranukita</h1>
+    <div class="lema" id="lema">bajo el dios Emilio</div>
+  </header>
+
+  <!-- Widgets de Actividad y Especies en el Aside para liberar el mapa -->
+  <div class="widget-aside" id="haciendo">
+    <h3>Actividades en Vivo</h3>
+    <div class="widget-lista" id="haciendo-lista"></div>
+  </div>
+
+  <div class="widget-aside" id="vida">
+    <h3>Especies & Criaturas</h3>
+    <div class="widget-lista" id="vida-lista"></div>
+  </div>
+
+  <div class="widget-aside" id="quantum">
+    <h3>Oráculo Cuántico</h3>
+    <div class="widget-lista" id="quantum-lista">
+      <div class="item">Esperando predicciones...</div>
+    </div>
+  </div>
+
+  <div id="resumen">—</div>
+  <div id="noticias"></div>
+  <footer>motor local · Ollama · coste 0.00 USD</footer>
+</aside>
+
+<script>
+const TILE = 16;
+const AGUA=0, ARENA=1, PASTO=2, BOSQUE=3, PIEDRA=4, MONTANA=5;
+
+const lienzo = document.getElementById("lienzo");
+const ctx = lienzo.getContext("2d", { alpha: false });
+let mapa = null, ancho = 0, alto = 0, fondo = null, firmaFondoActual = "";
+let snap = null, tSnap = 0, msPorTick = 2000, versionMapa = 0;
+let ultimaNoticia = 0, destellos = [], cambiosVistos = new Set();
+let huellas = null, huellaMax = 1;
+let _sseCount = 0;
+
+// --- Estrellas del cielo nocturno ---
+const estrellasCielo = Array.from({length: 120}, (_, i) => ({
+  x: Math.random(), y: Math.random() * .55,
+  tam: .8 + Math.random() * 1.6,
+  f: .5 + Math.random() * .5,
+  parp: Math.random() * 6.284
+}));
+
+// --- Partículas ambientales (polvo de día, luciérnagas de noche) ---
+const MAX_AMBIENTE = 50;
+const particulasAmbiente = [];
+function renovarAmbiente(w, h, hora) {
+  const esNoche = hora < 6 || hora >= 20;
+  const deseadas = esNoche ? 35 : 18;
+  while (particulasAmbiente.length < deseadas) {
+    particulasAmbiente.push({
+      x: Math.random() * w, y: Math.random() * h,
+      vx: (Math.random() - .5) * .3, vy: (Math.random() - .5) * .2,
+      f: .5 + Math.random() * .5, fase: Math.random() * 6.284
+    });
+  }
+  if (particulasAmbiente.length > deseadas) particulasAmbiente.length = deseadas;
+}
+
+// --- Tooltip de inspección ---
+const tooltipEl = document.getElementById("tooltip");
+let tooltipData = null;
+
+// --- Sistema de Día/Noche ---
+// horaDia viene del snapshot (0-23). Calculamos color ambiental en render().
+let horaDiaActual = 12;   // arrancar en mediodía hasta que llegue el primer snap
+const HORA_COLORES = [
+  // [hora, r, g, b, alpha]  — la interpolación la hace calcularAmbiente()
+  [0,  0,   5,  20, 0.72],   // medianoche
+  [4,  5,  10,  30, 0.62],   // madrugada
+  [6,  80, 50,  20, 0.30],   // amanecer (naranja)
+  [8,  10, 10,  25, 0.07],   // mañana clara
+  [12, 0,   0,   0, 0.00],   // mediodía (sin overlay)
+  [16, 0,   0,   0, 0.00],   // tarde clara
+  [18, 90, 55,  15, 0.20],   // atardecer rojizo
+  [20, 40, 20,  10, 0.40],   // crepúsculo
+  [22, 0,   5,  20, 0.60],   // noche
+  [24, 0,   5,  20, 0.72],   // vuelta a medianoche
+];
+
+// --- Partículas de lluvia (ripples en suelo) ---
+const MAX_RIPPLES = 40;
+const ripples = [];   // {x, y, r, max, t}
+
+// --- Caravanas: cuerpos cinéticos ---
+const cuerposCaravana = new Map();
+
+// Cada ser tiene su propio cuerpo en pantalla y camina cuadro a cuadro hacia su
+// destino. Antes se interpolaba entre dos fotos separadas por 36 s: se movian a
+// tirones, como si se teletransportaran.
+const cuerpos = new Map();
+
+const SUELO = {
+  [ARENA]:  ["#c9b078", "#d4bb84", "#bfa66e"],
+  [PASTO]:  ["#3f7a45", "#48874e", "#376b3d"],
+  [BOSQUE]: ["#245c33", "#2b6a3a", "#1f5029"],
+  [PIEDRA]: ["#6b6f75", "#767a80", "#61656b"],
+  [MONTANA]:["#4a4d53", "#54575d", "#43464c"],
+};
+const OFICIO = {
+  recolector:{c:"#8fd67a", h:"#3a2a18"}, talador:{c:"#2f9e5e", h:"#241a10"},
+  constructor:{c:"#e0a458", h:"#2b1d10"}, sacerdote:{c:"#e8e0a0", h:"#e8e0c0"},
+  erudito:{c:"#7fb4e8", h:"#2a2a3a"},    guardia:{c:"#d96b6b", h:"#1e1414"},
+  granjero:{c:"#c7d67a", h:"#4a3418"},   pescador:{c:"#5fc2c9", h:"#2a3a3a"},
+};
+const EDIFICIO = {
+  choza:      { muro:"#8a5a37", techo:"#c25b3a", h:11, puerta:true },
+  granja:     { muro:"#7f6a3a", techo:"#cfae54", h:9,  campo:true },
+  taller:     { muro:"#5d5f68", techo:"#8f9299", h:11, chimenea:true },
+  templo:     { muro:"#cfc38f", techo:"#e8b64c", h:15, sagrado:true, columnas:true },
+  biblioteca: { muro:"#6b5f8a", techo:"#9d8ec4", h:13, ventanas:3 },
+  monumento:  { muro:"#e8d9a0", techo:"#f4e6b8", h:21, sagrado:true, obelisco:true },
+  muralla:    { muro:"#787b82", techo:"#909399", h:10, almenas:true },
+  torre:      { muro:"#6f7480", techo:"#a8adb8", h:18, ventanas:2 },
+  mercado:    { muro:"#9c6a38", techo:"#d9534f", h:10, mercado:true },
+  santuario:  { muro:"#d4c498", techo:"#e8b64c", h:12, sagrado:true, santuario:true },
+  fuente:     { muro:"#6f7480", techo:"#5fc2c9", h:7,  fuente:true },
+  puerto:     { muro:"#5a3d24", techo:"#8b5a2b", h:9,  muelle:true },
+  ruina:      { muro:"#3f382f", techo:"#4a4238", h:5,  escombros:true },
+};
+const COLOR_EFECTO = {
+  fe:"#e8b64c", felicidad:"#4ec9a7", energia:"#e0a458", conocimiento:"#7fb4e8",
+  comida:"#c7d67a", fecundidad:"#d98fc0", mortalidad:"#e05c5c",
+};
+// Que se ve encima de cada uno segun lo que esta haciendo. Sin esto son todos
+// monigotes caminando y no se distingue nada.
+const ACCION = {
+  talar:        { c:"#7fd88f", p:"chip" },
+  construir:    { c:"#e0a458", p:"martillo" },
+  cosechar:     { c:"#d9bb4e", p:"espiga" },
+  regar:        { c:"#6fc2e8", p:"gota" },
+  recolectar:   { c:"#8fd67a", p:"hoja" },
+  pescar:       { c:"#5fc2c9", p:"pez" },
+  rezar:        { c:"#e8b64c", p:"halo" },
+  estudiar:     { c:"#7fb4e8", p:"libro" },
+  vigilar:      { c:"#d96b6b", p:"ojo" },
+};
+
+const DESTELLO = {
+  obra:{color:"#4ec9a7", ms:6000}, ciudad:{color:"#e8b64c", ms:11000},
+  destruccion:{color:"#e05c5c", ms:11000}, terreno:{color:"#7fb4e8", ms:11000},
+  criatura:{color:"#d98fc0", ms:9000},
+  batalla:{color:"#ff5a4d", ms:16000}, peste:{color:"#9b7ad4", ms:16000},
+  erupcion:{color:"#ff6a00", ms:20000}, terremoto:{color:"#d8c9a0", ms:20000},
+  inundacion:{color:"#3aa0ff", ms:20000}, erosion:{color:"#9aa87a", ms:14000},
+  hambruna:{color:"#e0a05c", ms:16000},
+};
+
+function hash(x, y, s = 0) {
+  let h = (x * 73856093) ^ (y * 19349663) ^ (s * 83492791);
+  h = (h ^ (h >>> 13)) >>> 0;
+  return (h % 1000) / 1000;
+}
+const esAgua = (x, y) => !mapa || x < 0 || y < 0 || x >= ancho || y >= alto || mapa[y][x] === AGUA;
+
+/* ---------------- terreno: se rasteriza una vez, con orillas y relieve ---------------- */
+function pintarFondo() {
+  huellas = new Float32Array(ancho * alto);
+  huellaMax = 1;
+  fondo = document.createElement("canvas");
+  fondo.width = ancho * TILE; fondo.height = alto * TILE;
+  const c = fondo.getContext("2d");
+
+  const saber = (snap && (snap.indice_saber || 0)) || 0;
+  const civilizacion = (snap && snap.civilizacion) || 1;
+  const anioMundo = (snap && snap.anio) || 0;
+  const obrasPos = new Map();  // "x,y" -> tipo
+  for (const e of ((snap && snap.edificios) || [])) obrasPos.set(`${e.x},${e.y}`, e.t);
+
+  // --- Calculo de influencias civilizacionales sobre cada casilla ---
+  // deforestacion cerca de talleres y ciudades, erosion cerca de granjas, etc.
+  const talleres = ((snap && snap.edificios) || []).filter(e => e.t === "taller");
+  const granjas  = ((snap && snap.edificios) || []).filter(e => e.t === "granja");
+  const ciudades = ((snap && snap.lugares) || []).filter(l => l.ciudad && !l.caida);
+
+  // Pre-calcular mapa de influencia civilizacional (0-1 por casilla)
+  const influenciaCiv = new Float32Array(ancho * alto);
+  for (const l of ciudades) {
+    const radio = 8 + (l.crecida || 0) * 5;
+    for (let dy = -radio; dy <= radio; dy++) {
+      for (let dx = -radio; dx <= radio; dx++) {
+        const dist = Math.hypot(dx, dy);
+        if (dist > radio) continue;
+        const nx = l.x + dx, ny = l.y + dy;
+        if (nx < 0 || ny < 0 || nx >= ancho || ny >= alto) continue;
+        const peso = Math.max(0, 1 - dist / radio);
+        influenciaCiv[ny * ancho + nx] = Math.min(1, influenciaCiv[ny * ancho + nx] + peso * 0.6);
+      }
+    }
+  }
+  for (const t of talleres) {
+    for (let dy = -5; dy <= 5; dy++) {
+      for (let dx = -5; dx <= 5; dx++) {
+        const dist = Math.hypot(dx, dy);
+        if (dist > 5) continue;
+        const nx = t.x + dx, ny = t.y + dy;
+        if (nx < 0 || ny < 0 || nx >= ancho || ny >= alto) continue;
+        influenciaCiv[ny * ancho + nx] = Math.min(1, influenciaCiv[ny * ancho + nx] + 0.3 * (1 - dist/5));
+      }
+    }
+  }
+
+  for (let y = 0; y < alto; y++) {
+    for (let x = 0; x < ancho; x++) {
+      const t = mapa[y][x], px = x * TILE, py = y * TILE, r = hash(x, y);
+      if (t === AGUA) continue;                    // el agua se anima en cada cuadro
+      const civ = influenciaCiv[y * ancho + x];
+
+      // --- Paleta base mejorada con influencia civilizacional ---
+      const tonos = SUELO[t] || SUELO[PASTO];
+      c.fillStyle = tonos[r < .34 ? 0 : r < .72 ? 1 : 2];
+      c.fillRect(px, py, TILE, TILE);
+
+      // Tierra urbana: las ciudades compactan el suelo (tono más cálido/beige)
+      if (civ > 0.15 && t !== MONTANA && t !== PIEDRA) {
+        const intensidadUrb = Math.min(0.65, civ * 0.9);
+        c.fillStyle = `rgba(180, 162, 130, ${intensidadUrb * 0.28})`;
+        c.fillRect(px, py, TILE, TILE);
+      }
+
+      c.fillStyle = "rgba(255,255,255,.035)";      // moteado: rompe el bloque plano
+      for (let i = 0; i < 3; i++) {
+        const rx = Math.floor(hash(x, y, i + 1) * TILE), ry = Math.floor(hash(x, y, i + 9) * TILE);
+        c.fillRect(px + rx, py + ry, 2, 2);
+      }
+      if (esAgua(x-1,y) || esAgua(x+1,y) || esAgua(x,y-1) || esAgua(x,y+1)) {
+        c.fillStyle = "rgba(212,187,132,.60)";     // orilla mojada
+        if (esAgua(x, y-1)) c.fillRect(px, py, TILE, 3);
+        if (esAgua(x, y+1)) c.fillRect(px, py + TILE - 3, TILE, 3);
+        if (esAgua(x-1, y)) c.fillRect(px, py, 3, TILE);
+        if (esAgua(x+1, y)) c.fillRect(px + TILE - 3, py, 3, TILE);
+      }
+
+      // --- DEFORESTACION CIVILIZACIONAL: bosques talados cerca de poblado ---
+      if (t === BOSQUE) {
+        if (civ > 0.45) {
+          // Bosque fragmentado / talado: pasto con tocones
+          c.fillStyle = tonos[1];
+          c.fillRect(px, py, TILE, TILE);
+          // Tocón de árbol talado
+          c.fillStyle = "#4a3520";
+          c.fillRect(px + 5, py + 9, 5, 3);
+          c.fillStyle = "#6a4f30";
+          c.fillRect(px + 4, py + 10, 7, 2);
+          if (r > 0.5) {
+            c.fillStyle = "#57a05c"; // brote nuevo
+            c.fillRect(px + 8, py + 7, 2, 4);
+          }
+        } else {
+          // Bosque intacto o semi-talado
+          const talado = civ > 0.25 && r < civ;
+          const v = Math.floor(r * 3);
+          if (!talado) {
+            c.fillStyle = "#4a3520"; c.fillRect(px + 7, py + 9, 2, 5);
+            // Árbol mejorado con variedad según era
+            if (saber < 20) {
+              // Bosque primitivo: denso y oscuro
+              c.fillStyle = ["#1a4020", "#1d4d25", "#163820"][v];
+            } else if (saber < 60) {
+              c.fillStyle = ["#1f5029", "#25612f", "#1a4524"][v];
+            } else {
+              // Bosques de civilización avanzada: más claros, gestionados
+              c.fillStyle = ["#2a6b35", "#326040", "#1e5530"][v];
+            }
+            if (v === 0) { c.beginPath(); c.moveTo(px+8,py+1); c.lineTo(px+13,py+10); c.lineTo(px+3,py+10); c.fill(); }
+            else if (v === 1) { c.beginPath(); c.arc(px+8, py+6, 5, 0, 6.284); c.fill(); }
+            else {
+              c.fillRect(px+4, py+3, 8, 7);
+              // Segundo árbol detrás
+              c.fillStyle = ["#163820","#1d4525","#142a18"][v];
+              c.beginPath(); c.arc(px+11, py+5, 4, 0, 6.284); c.fill();
+            }
+            c.fillStyle = "rgba(255,255,255,.11)"; c.fillRect(px+5, py+4, 2, 2);
+            // Sombra del árbol al suelo
+            c.fillStyle = "rgba(0,0,0,.15)";
+            c.beginPath(); c.ellipse(px+9, py+12, 4, 2, 0, 0, 6.284); c.fill();
+          } else {
+            // Árbol semi-talado
+            c.fillStyle = "#4a3520"; c.fillRect(px + 6, py + 7, 3, 7);
+            c.fillStyle = "#5c4430"; c.fillRect(px + 5, py + 5, 5, 4);
+          }
+        }
+      } else if (t === MONTANA) {
+        // Montaña mejorada con nieve y sombra volumétrica
+        const nieve = saber > 50 ? 0.9 : 0.75; // más nieve en eras avanzadas (mejor observación)
+        c.fillStyle = "#8d9096";
+        c.beginPath(); c.moveTo(px+1,py+14); c.lineTo(px+8,py+2); c.lineTo(px+15,py+14); c.fill();
+        // Cara sombra izquierda
+        c.fillStyle = "#6e7176";
+        c.beginPath(); c.moveTo(px+8,py+2); c.lineTo(px+15,py+14); c.lineTo(px+9,py+14); c.fill();
+        // Cara iluminada
+        c.fillStyle = "#a0a4aa";
+        c.beginPath(); c.moveTo(px+1,py+14); c.lineTo(px+8,py+2); c.lineTo(px+6,py+14); c.fill();
+        // Nieve
+        c.fillStyle = "#eef2f7"; c.fillRect(px+6, py+3, 5, 3); c.fillRect(px+7, py+6, 3, 2);
+        if (r > nieve) {
+          c.fillStyle = "#dde5f0"; c.fillRect(px+5, py+7, 6, 2); // faldas nevadas
+        }
+        // Roca expuesta
+        c.fillStyle = "#585c62"; c.fillRect(px+4, py+9, 2, 2); c.fillRect(px+10, py+10, 2, 2);
+      } else if (t === PIEDRA && r > .55) {
+        c.fillStyle = "#585c62"; c.fillRect(px+4, py+7, 6, 4); c.fillRect(px+6, py+5, 3, 2);
+        c.fillStyle = "#7c8087"; c.fillRect(px+5, py+7, 2, 1);
+        // Liquen si hay civilización cerca
+        if (civ > 0.3) {
+          c.fillStyle = `rgba(80, 110, 60, ${civ * 0.4})`;
+          c.fillRect(px+3, py+9, 4, 2);
+        }
+      } else if (t === PASTO) {
+        // Pasto varía con presión civilizacional
+        if (civ > 0.5) {
+          // Zona periurbana: pasto corto, pisoteado
+          if (r > .6) {
+            c.fillStyle = "#6a9440";
+            c.fillRect(px+3, py+11, 1, 3); c.fillRect(px+7, py+10, 1, 4);
+          }
+        } else if (r > .70) {
+          // Pasto silvestre
+          c.fillStyle = "#57a05c";
+          c.fillRect(px+3, py+10, 1, 4); c.fillRect(px+6, py+8, 1, 5); c.fillRect(px+10, py+9, 1, 4);
+          if (r > .93) { c.fillStyle = "#e8d36a"; c.fillRect(px+11, py+6, 2, 2); } // flor
+          if (r > .96) { c.fillStyle = "#d94a60"; c.fillRect(px+4, py+5, 2, 2); } // flor roja
+        }
+        // Marcas de erosion cerca de granjas
+        for (const g of granjas) {
+          const dist = Math.hypot(x - g.x, y - g.y);
+          if (dist < 3 && dist > 0) {
+            c.fillStyle = `rgba(100, 70, 30, ${(1 - dist/3) * 0.35})`;
+            c.fillRect(px, py, TILE, TILE);
+          }
+        }
+      } else if (t === ARENA) {
+        if (r > .88) {
+          c.fillStyle = "#b09a63"; c.fillRect(px+5, py+8, 4, 2);
+        }
+        // Arrecife/coral en arenas costeras
+        if (r > .94 && (esAgua(x-1,y) || esAgua(x+1,y) || esAgua(x,y-1) || esAgua(x,y+1))) {
+          c.fillStyle = "#c07050";
+          c.fillRect(px+3, py+10, 2, 2); c.fillRect(px+9, py+8, 2, 3);
+        }
+      }
+    }
+  }
+
+  // --- Capas superpuestas de civilizacion ---
+
+  /* suelo urbano consolidado dentro de los distritos de cada ciudad */
+  for (const l of ciudades) {
+    const cx = l.x, cy = l.y;
+    const radio = 7 + (l.crecida || 0) * 4;
+    const obras = l.obras || 0;
+    const esMetropoli = obras > 40;
+    const esCiudad = obras > 20;
+    for (let dy = -radio; dy <= radio; dy++) {
+      for (let dx = -radio; dx <= radio; dx++) {
+        const dist = Math.hypot(dx, dy);
+        if (dist > radio) continue;
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= ancho || ny >= alto) continue;
+        if (esAgua(nx, ny) || (mapa[ny] && mapa[ny][nx] === MONTANA)) continue;
+        const px = nx * TILE, py = ny * TILE, r = hash(nx, ny, 17);
+        // Variedad de pavimento según tipo de ciudad
+        const alpha = 0.18 + 0.12 * (1 - dist/radio);
+        if (esMetropoli) {
+          c.fillStyle = `rgba(160, 148, 120, ${alpha})`;
+        } else if (esCiudad) {
+          c.fillStyle = `rgba(180, 165, 138, ${alpha})`;
+        } else {
+          c.fillStyle = `rgba(190, 175, 145, ${alpha * 0.8})`;
+        }
+        c.fillRect(px, py, TILE, TILE);
+        if (r > 0.75) {
+          c.fillStyle = `rgba(115, 100, 80, 0.15)`;
+          c.fillRect(px + Math.floor(r * 10), py + Math.floor(hash(nx, ny, 5) * 10), 2, 2);
+        }
+      }
+    }
+  }
+
+  /* caminos interurbanos (tierra/grava consolidada) */
+  const caminos = (snap && snap.caminos) || [];
+  for (const [x, y] of caminos) {
+    if (esAgua(x, y) || (mapa[y] && mapa[y][x] === MONTANA)) continue;
+    const px = x * TILE, py = y * TILE, r = hash(x, y, 7);
+    const anchoEra = saber > 45 ? "grava_fina" : "tierra";
+    c.fillStyle = anchoEra === "grava_fina"
+      ? (r < .35 ? "#9a8b6e" : r < .70 ? "#a8956c" : "#8c7a58")
+      : (r < .35 ? "#9e8657" : r < .70 ? "#aa9260" : "#8e7647");
+    c.fillRect(px, py, TILE, TILE);
+
+    // Bordes
+    c.fillStyle = "rgba(0,0,0,.08)";
+    c.fillRect(px, py, TILE, 1);
+    c.fillRect(px, py + TILE - 1, TILE, 1);
+    c.fillRect(px, py, 1, TILE);
+    c.fillRect(px + TILE - 1, py, 1, TILE);
+
+    // Gravilla
+    c.fillStyle = "#d6c498";
+    c.fillRect(px + Math.floor(r * 11) + 2, py + Math.floor(hash(x, y, 3) * 11) + 2, 2, 1);
+    c.fillStyle = "#5c4a2a";
+    c.fillRect(px + Math.floor(hash(x, y, 4) * 11) + 2, py + Math.floor(r * 11) + 2, 1, 1);
+
+    // Huellas de carreta
+    c.fillStyle = "rgba(70,50,30,.18)";
+    c.fillRect(px, py + 4, TILE, 1.5);
+    c.fillRect(px, py + 10, TILE, 1.5);
+
+    // Malas hierbas en los bordes del camino
+    if (r > 0.85) {
+      c.fillStyle = "#4a7a30"; c.fillRect(px+1, py+1, 1, 4);
+    }
+  }
+
+  /* calles urbanas con adoquines que evolucionan por era */
+  const calles = (snap && snap.calles) || [];
+  const esAvanzado = saber > 25;
+  const esMonumental = saber > 65;
+  for (const [x, y] of calles) {
+    if (esAgua(x, y) || (mapa[y] && mapa[y][x] === MONTANA)) continue;
+    const px = x * TILE, py = y * TILE, r = hash(x, y, 13);
+
+    if (esMonumental) {
+      // Mármol y pórfido: civilización avanzada
+      c.fillStyle = r < .35 ? "#8a8578" : r < .70 ? "#96908a" : "#807a72";
+      c.fillRect(px, py, TILE, TILE);
+      // Venas del mármol
+      c.fillStyle = "rgba(255,255,255,.08)";
+      c.fillRect(px + 3, py + 2, 8, 1);
+      c.fillRect(px + 1, py + 9, 5, 1);
+    } else if (esAvanzado) {
+      c.fillStyle = r < .35 ? "#736f65" : r < .70 ? "#7e796e" : "#68645a";
+      c.fillRect(px, py, TILE, TILE);
+    } else {
+      // Tierra apisonada / piedra tosca
+      c.fillStyle = r < .35 ? "#8c7e63" : r < .70 ? "#96886c" : "#807359";
+      c.fillRect(px, py, TILE, TILE);
+    }
+    // Juntas de mortero
+    c.fillStyle = esMonumental ? "#5a5650" : (esAvanzado ? "#4a463e" : "#5a4e38");
+    c.fillRect(px, py + 7, TILE, 1);
+    c.fillRect(px + 7, py, 1, TILE);
+
+    c.fillStyle = "rgba(255,255,255,.09)";
+    c.fillRect(px + 1, py + 1, 6, 1); c.fillRect(px + 9, py + 1, 6, 1);
+    c.fillRect(px + 1, py + 9, 6, 1); c.fillRect(px + 9, py + 9, 6, 1);
+
+    c.fillStyle = "rgba(0,0,0,.15)";
+    c.fillRect(px + 1, py + 6, 6, 1); c.fillRect(px + 9, py + 6, 6, 1);
+    c.fillRect(px + 1, py + 14, 6, 1); c.fillRect(px + 9, py + 14, 6, 1);
+
+    c.fillStyle = "rgba(0,0,0,.22)";
+    c.fillRect(px, py, TILE, 1); c.fillRect(px, py, 1, TILE);
+  }
+
+  /* plazas cívicas mejoradas por era */
+  for (const l of ciudades) {
+    const cx = l.x * TILE, cy = l.y * TILE;
+    if (cx < 0 || cx >= ancho * TILE || cy < 0 || cy >= alto * TILE) continue;
+    const obras = l.obras || 0;
+
+    if (esMonumental) {
+      // Explanada imperial: mármol con mosaico complejo
+      c.fillStyle = "#7a7568"; c.fillRect(cx - 3, cy - 3, TILE + 6, TILE + 6);
+      c.fillStyle = "#b8b0a0"; c.fillRect(cx, cy, TILE, TILE);
+      // Mosaico estrella de 8 puntas
+      c.fillStyle = "#d4c890";
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        c.fillRect(cx + TILE/2 + Math.cos(ang)*6 - 1, cy + TILE/2 + Math.sin(ang)*6 - 1, 2, 2);
+      }
+      c.fillStyle = "#c8a060"; c.beginPath(); c.arc(cx+TILE/2, cy+TILE/2, 5, 0, 6.284); c.fill();
+      c.fillStyle = "#e8b64c"; c.beginPath(); c.arc(cx+TILE/2, cy+TILE/2, 2, 0, 6.284); c.fill();
+    } else if (esAvanzado) {
+      // Plaza urbana: piedra con fuente central
+      c.fillStyle = "#8a8476"; c.fillRect(cx - 2, cy - 2, TILE + 4, TILE + 4);
+      c.fillStyle = "#a89f8d"; c.fillRect(cx, cy, TILE, TILE);
+      c.fillStyle = "#d9ca9c";
+      c.beginPath(); c.arc(cx + TILE/2, cy + TILE/2, 6, 0, 6.284); c.fill();
+      c.fillStyle = "#635b4c";
+      c.fillRect(cx + TILE/2 - 1, cy + 1, 2, TILE - 2);
+      c.fillRect(cx + 1, cy + TILE/2 - 1, TILE - 2, 2);
+      c.fillStyle = "#4a4235"; c.beginPath(); c.arc(cx+TILE/2, cy+TILE/2, 3, 0, 6.284); c.fill();
+      c.fillStyle = "#e8b64c"; c.fillRect(cx + TILE/2 - 1, cy + TILE/2 - 1, 2, 2);
+    } else {
+      // Aldea primitiva: tierra batida con hoguera
+      c.fillStyle = "#6a5c48"; c.fillRect(cx - 1, cy - 1, TILE + 2, TILE + 2);
+      c.fillStyle = "#7a6c56"; c.fillRect(cx, cy, TILE, TILE);
+      // Hoguera central
+      c.fillStyle = "#3a2a18"; c.fillRect(cx + TILE/2 - 2, cy + TILE/2 - 2, 4, 4);
+      c.fillStyle = "#8c4010"; c.fillRect(cx + TILE/2 - 1, cy + TILE/2 - 2, 2, 3);
+    }
+    // Faroles en esquinas (todas las eras)
+    c.fillStyle = "#2c2820";
+    c.fillRect(cx + 1, cy + 1, 2, 2); c.fillRect(cx + TILE - 3, cy + 1, 2, 2);
+    c.fillRect(cx + 1, cy + TILE - 3, 2, 2); c.fillRect(cx + TILE - 3, cy + TILE - 3, 2, 2);
+    c.fillStyle = "#ffd966";
+    c.fillRect(cx + 1.5, cy + 1.5, 1, 1); c.fillRect(cx + TILE - 2.5, cy + 1.5, 1, 1);
+    c.fillRect(cx + 1.5, cy + TILE - 2.5, 1, 1); c.fillRect(cx + TILE - 2.5, cy + TILE - 2.5, 1, 1);
+  }
+
+  /* parcelas de cultivo y campos arados alrededor de las granjas */
+  for (const g of granjas) {
+    const gx = g.x, gy = g.y;
+    const esCicloCrecimiento = ((snap.tick || 0) + gx * 3) % 24;
+    const faseColor = esCicloCrecimiento < 8 ? "rgba(80,50,20,.45)"   // tierra arada
+                    : esCicloCrecimiento < 18 ? "rgba(70,140,40,.40)"  // verde creciendo
+                    : "rgba(200,170,40,.45)";                           // maduro/dorado
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = gx + dx, ny = gy + dy;
+        if (nx < 0 || ny < 0 || nx >= ancho || ny >= alto) continue;
+        if (esAgua(nx, ny) || (mapa[ny] && mapa[ny][nx] === MONTANA)) continue;
+        if ((snap.calles || []).some(c => c[0] === nx && c[1] === ny)) continue;
+        const px = nx * TILE, py = ny * TILE, r = hash(nx, ny, 9);
+        c.fillStyle = "rgba(70,45,20,.35)"; c.fillRect(px, py, TILE, TILE);
+        // Surcos de arado
+        c.fillStyle = "rgba(40,25,10,.40)";
+        for (let s = 2; s < TILE; s += 3) c.fillRect(px + 1, py + s, TILE - 2, 1);
+        // Cultivo en fase actual
+        c.fillStyle = faseColor;
+        for (let s = 1; s < TILE - 1; s += 3) {
+          c.fillRect(px + s, py + 2, 1.5, 2);
+          c.fillRect(px + s + 1, py + 8, 1.5, 2);
+        }
+      }
+    }
+  }
+
+  /* tablones y vados de madera en orillas transitadas */
+  for (const [x, y] of [...caminos, ...calles]) {
+    if (esAgua(x, y) || (mapa[y] && mapa[y][x] === MONTANA)) continue;
+    const orilla = esAgua(x-1,y) || esAgua(x+1,y) || esAgua(x,y-1) || esAgua(x,y+1);
+    if (!orilla) continue;
+    const px = x * TILE, py = y * TILE;
+    // Muelle/vado mejorado según era
+    if (saber > 35) {
+      // Puente de piedra
+      c.fillStyle = "#7a7060";
+      c.fillRect(px + 1, py + 1, TILE - 2, TILE - 2);
+      c.fillStyle = "#5a5048";
+      for (let i = 2; i < TILE; i += 5) c.fillRect(px + 1, py + i, TILE - 2, 1);
+    } else {
+      // Tablones de madera
+      c.fillStyle = "#5a3d24";
+      for (let i = 2; i < TILE; i += 4) c.fillRect(px + 1, py + i, TILE - 2, 2);
+      c.fillStyle = "#2c1a0c";
+      c.fillRect(px + 2, py + 1, 1, TILE - 2);
+      c.fillRect(px + TILE - 3, py + 1, 1, TILE - 2);
+    }
+  }
+
+  /* Marcas de catastrofes pasadas: zonas quemadas/inundadas cicatrizan con el tiempo */
+  // (Se dibujan como manchas oscuras que se disipan con el saber)
+  if (civilizacion > 1 && anioMundo > 0) {
+    const manchas = Math.max(0, civilizacion * 2 - saber / 30);
+    const rngCat = {v: civilizacion * 12345};
+    const nextR = () => { rngCat.v = (rngCat.v * 1664525 + 1013904223) & 0xffffffff; return (rngCat.v >>> 0) / 0xffffffff; };
+    for (let m = 0; m < manchas && m < 5; m++) {
+      const mx = Math.floor(nextR() * ancho);
+      const my = Math.floor(nextR() * alto);
+      const radio = 3 + Math.floor(nextR() * 5);
+      for (let dy = -radio; dy <= radio; dy++) {
+        for (let dx = -radio; dx <= radio; dx++) {
+          if (Math.hypot(dx, dy) > radio) continue;
+          const nx = mx + dx, ny = my + dy;
+          if (nx < 0 || ny < 0 || nx >= ancho || ny >= alto) continue;
+          if (mapa[ny][nx] === AGUA || mapa[ny][nx] === MONTANA) continue;
+          const intensidad = Math.max(0, 0.25 * (1 - Math.hypot(dx,dy)/radio) * (1 - saber/100));
+          c.fillStyle = `rgba(20, 15, 10, ${intensidad})`;
+          c.fillRect(nx*TILE, ny*TILE, TILE, TILE);
+        }
+      }
+    }
+  }
+}
+
+function marcarHuella(x, y) {
+  const i = (y | 0) * ancho + (x | 0);
+  if (!huellas || i < 0 || i >= huellas.length) return;
+  huellas[i] += 0.016;
+  if (huellas[i] > huellaMax) huellaMax = huellas[i];
+}
+
+function dibujarCharcos(c, ox, oy, esc, ahora) {
+  const cl = (snap && snap.clima) || "despejado";
+  if (cl !== "lluvia" && cl !== "tormenta") return;
+  const s = TILE * esc;
+  for (let y = 0; y < alto; y += 2) {
+    for (let x = 0; x < ancho; x += 2) {
+      if (mapa[y][x] === AGUA || mapa[y][x] === MONTANA) continue;
+      const r = hash(x, y, 5);
+      if (r < .82) continue;
+      const bri = .10 + .06 * Math.sin(ahora/700 + x + y);
+      c.fillStyle = `rgba(120,160,200,${bri})`;
+      c.fillRect(ox + x*s + 3*esc, oy + y*s + 6*esc, 8*esc, 4*esc);
+    }
+  }
+}
+
+function dibujarHuellas(c, ox, oy, esc) {
+  if (!huellas) return;
+  const s = TILE * esc;
+  for (let y = 0; y < alto; y++) {
+    for (let x = 0; x < ancho; x++) {
+      const v = huellas[y * ancho + x];
+      if (v < 0.12) continue;
+      const t = mapa[y][x];
+      if (t === AGUA || t === MONTANA) continue;
+      c.fillStyle = `rgba(150,128,88,${Math.min(.42, v / huellaMax * .5)})`;
+      c.fillRect(ox + x * s, oy + y * s, s + 1, s + 1);
+    }
+  }
+}
+
+function dibujarAgua(c, ox, oy, esc, ahora) {
+  // Base del agua con tinte del cielo
+  const tinte = colorCielo(horaDiaActual);
+  c.fillStyle = "#0d2438";
+  c.fillRect(ox, oy, ancho*TILE*esc, alto*TILE*esc);
+
+  for (let y = 0; y < alto; y++) {
+    for (let x = 0; x < ancho; x++) {
+      if (mapa[y][x] !== AGUA) continue;
+      const px = ox + x*TILE*esc, py = oy + y*TILE*esc, s = TILE*esc, f = hash(x, y);
+      const onda1 = Math.sin(ahora/1400 + x*.55 + y*.35);
+      const onda2 = Math.sin(ahora/900 + x*.3 - y*.2);
+      const onda = (onda1 + onda2) * .5;
+      const base = onda > 0 ? "#173a58" : "#12314b";
+      c.fillStyle = base;
+      c.fillRect(px, py, s + 1, s + 1);
+
+      // Reflejo del cielo (más intenso de día, tenue de noche)
+      const esDia = horaDiaActual >= 6 && horaDiaActual < 18;
+      const refAlpha = esDia ? .08 + .06 * onda : .03 + .02 * onda;
+      c.fillStyle = tinte;
+      c.globalAlpha = Math.max(0, refAlpha);
+      c.fillRect(px + 2*esc, py + 2*esc, s - 4*esc, s - 4*esc);
+      c.globalAlpha = 1;
+
+      // Brillo de olas
+      if (f > .45) {
+        c.fillStyle = "rgba(190,225,255,.16)";
+        c.fillRect(px + 3*esc, py + (5 + onda*2.5)*esc, (4 + Math.sin(ahora/700 + x)*2.2)*esc, 1.4*esc);
+      }
+      if (f > .82) {
+        c.fillStyle = "rgba(220,240,255,.23)";
+        c.fillRect(px + 9*esc, py + (9 - onda*2)*esc, 3*esc, 1.2*esc);
+      }
+      // espuma donde el agua toca la tierra
+      const orilla = !esAgua(x, y-1) || !esAgua(x, y+1) || !esAgua(x-1, y) || !esAgua(x+1, y);
+      if (orilla) {
+        const sp = .32 + .30 * Math.sin(ahora/620 + x*.8 + y*.5);
+        c.fillStyle = `rgba(235,246,255,${sp * .55})`;
+        if (!esAgua(x, y-1)) c.fillRect(px, py, s, 2.2*esc);
+        if (!esAgua(x, y+1)) c.fillRect(px, py + s - 2.2*esc, s, 2.2*esc);
+        if (!esAgua(x-1, y)) c.fillRect(px, py, 2.2*esc, s);
+        if (!esAgua(x+1, y)) c.fillRect(px + s - 2.2*esc, py, 2.2*esc, s);
+      }
+    }
+  }
+}
+
+/* ---------------- construcciones ---------------- */
+// Las obras cambian poco: se pintan a una capa y se reusa. Con 240 edificios,
+// redibujarlos uno por uno a 60fps era el grueso del gasto de CPU.
+let capaObras = null, firmaObras = "", escalaObras = 0;
+
+function firmaDe(edificios) {
+  let h = edificios.length + "|" + (snap ? snap.tick : 0) + "|";
+  for (const e of edificios) h += e.t.charCodeAt(0) + "," + e.x + "," + e.y + ";";
+  return h;
+}
+
+function rehacerCapaObras(esc, ahora) {
+  capaObras = document.createElement("canvas");
+  capaObras.width = Math.ceil(ancho*TILE*esc) + 40;
+  capaObras.height = Math.ceil(alto*TILE*esc) + 40;
+  const c = capaObras.getContext("2d");
+  c.imageSmoothingEnabled = false;
+  const orden = [...snap.edificios].sort((a, b) => a.y - b.y);
+  for (const e of orden) dibujarEdificio(c, e, 20, 20, esc, ahora);
+  firmaObras = firmaDe(snap.edificios);
+  escalaObras = esc;
+}
+
+function specObra(tipo) {
+  const t = (tipo || "").toLowerCase();
+  const saber = (snap && (snap.indice_saber || 0)) || 0;
+
+  if (EDIFICIO[t]) {
+    const base = { ...EDIFICIO[t], tipo: t };
+    if (saber > 60) {
+      if (t === "choza") { base.muro = "#969288"; base.techo = "#3e4d5c"; base.silleria = true; base.h = 13; }
+      if (t === "templo") { base.muro = "#f5f0d8"; base.techo = "#f4c430"; base.cupula = true; base.h = 18; }
+      if (t === "biblioteca") { base.muro = "#52476b"; base.techo = "#b8a4e8"; base.gotico = true; base.h = 16; }
+      if (t === "taller") { base.muro = "#5e6068"; base.techo = "#994d38"; base.fuelle = true; base.h = 13; }
+      if (t === "torre") { base.muro = "#505663"; base.techo = "#7b889e"; base.estandarte = true; base.h = 22; }
+    } else if (saber < 20) {
+      if (t === "choza") { base.muro = "#634024"; base.techo = "#c4924a"; base.paja = true; base.h = 10; }
+      if (t === "templo") { base.muro = "#8a8579"; base.techo = "#6b665c"; base.columnas = false; base.h = 13; }
+    }
+    return base;
+  }
+
+  // --- Generador Procedural para obras inventadas por el Hacedor ---
+  const inv = (snap && snap.tipos_obra && snap.tipos_obra[tipo]) || null;
+  const ef = (inv && inv.efecto) || {};
+  const sobre = ef.sobre || "conocimiento";
+  const fuerza = ef.fuerza || 1;
+  const colorTema = COLOR_EFECTO[sobre] || "#9aa3b0";
+
+  let hVal = 0;
+  for (let i = 0; i < t.length; i++) hVal = (hVal * 31 + t.charCodeAt(i)) >>> 0;
+  const rnd = (s) => ((hVal ^ (s * 2654435761)) >>> 0) % 1000 / 1000;
+
+  const tonosPiedra = ["#5b5e66", "#736b63", "#4e545c", "#7a746a", "#3d424d", "#8c857b"];
+  const muro = tonosPiedra[Math.floor(rnd(1) * tonosPiedra.length)];
+
+  const spec = {
+    tipo: t, muro, techo: colorTema, colorTema, invencion: true,
+    h: 13 + Math.floor(rnd(2) * 8) + fuerza * 2,
+    forma: "edificio",
+  };
+
+  if (/pilar|columna|estela|menhir|obelisco|poste/i.test(t)) {
+    spec.forma = "pilar"; spec.h = 17 + fuerza * 3; spec.sagrado = true;
+  } else if (/pir[aá]mide|zigurat|t[uú]mulo|cono/i.test(t)) {
+    spec.forma = "piramide"; spec.h = 19 + fuerza * 3; spec.escalonada = true;
+  } else if (/arco|puerta|portal|entrada/i.test(t)) {
+    spec.forma = "arco"; spec.h = 16 + fuerza * 2; spec.portal = true;
+  } else if (/cresta|torre|aguja|faro|pin[aá]culo/i.test(t)) {
+    spec.forma = "torre_magica"; spec.h = 22 + fuerza * 4; spec.cristal = true;
+  } else if (/coliseo|circo|arena|anfiteatro|teatro/i.test(t)) {
+    spec.forma = "coliseo"; spec.h = 14 + fuerza * 2; spec.arcadas = true;
+  } else if (/pila|fuente|cascada|lago|estanque|cristal|pozo/i.test(t)) {
+    spec.forma = "fuente_magica"; spec.h = 10 + fuerza * 2; spec.agua = true;
+  } else if (/puente|viaducto|acueducto/i.test(t)) {
+    spec.forma = "puente"; spec.h = 12 + fuerza * 2;
+  } else if (/muro|muralla|sistema|bastion|fortaleza|pared/i.test(t)) {
+    spec.forma = "bastion"; spec.h = 15 + fuerza * 2; spec.almenas = true;
+  } else if (/sombra|pesadilla|ceniza|grieta/i.test(t)) {
+    spec.forma = "sombra"; spec.muro = "#1a1b24"; spec.techo = "#4f3b66"; spec.h = 15 + fuerza * 2;
+  } else if (/[aá]rbol|jard[ií]n|bosque|ra[ií]z|flor|planta/i.test(t)) {
+    spec.forma = "arbol_sagrado"; spec.h = 18 + fuerza * 3; spec.organico = true;
+  }
+
+  return spec;
+}
+
+function dibujarEdificio(c, e, ox, oy, esc, ahora) {
+  const d = specObra(e.t);
+  const px = ox + e.x * TILE * esc, py = oy + e.y * TILE * esc;
+  const w = TILE * esc, h = d.h * esc, base = py + w;
+  const saber = (snap && (snap.indice_saber || 0)) || 0;
+  const seed = hash(e.x, e.y, 42);
+
+  // Sombra de contacto en el suelo
+  c.fillStyle = "rgba(0,0,0,.35)";
+  c.beginPath();
+  c.ellipse(px + w / 2, base - 1.5 * esc, w * 0.46, 2.6 * esc, 0, 0, 6.284);
+  c.fill();
+
+  /* ================= RUINAS ================= */
+  if (d.escombros || d.tipo === "ruina") {
+    // Muro derruido y mampostería rota
+    c.fillStyle = "#4a4238";
+    c.fillRect(px + 2 * esc, base - 6 * esc, 4.5 * esc, 6 * esc);
+    c.fillRect(px + 8.5 * esc, base - 4 * esc, 4 * esc, 4 * esc);
+    // Bloques caídos
+    c.fillStyle = "#2c2620";
+    c.fillRect(px + 5 * esc, base - 3 * esc, 2.5 * esc, 2.5 * esc);
+    c.fillRect(px + 10 * esc, base - 5.5 * esc, 2 * esc, 2 * esc);
+    // Hiedra verde trepadora sobre las piedras
+    c.fillStyle = "#3d6330";
+    c.fillRect(px + 2.5 * esc, base - 5 * esc, 1.8 * esc, 3 * esc);
+    c.fillRect(px + 8 * esc, base - 3.5 * esc, 2 * esc, 2 * esc);
+    c.fillStyle = "#5a8c44";
+    c.fillRect(px + 3 * esc, base - 5.5 * esc, 1.2 * esc, 1.2 * esc);
+    return;
+  }
+
+  /* ================= FUENTE ================= */
+  if (d.fuente || d.tipo === "fuente") {
+    // Cuenca inferior de mármol
+    c.fillStyle = "#7a8291";
+    c.beginPath(); c.ellipse(px + w/2, base - 2.5*esc, w*.45, 2.5*esc, 0, 0, 6.284); c.fill();
+    // Agua turquesa
+    c.fillStyle = "#2b8ab8";
+    c.beginPath(); c.ellipse(px + w/2, base - 2.5*esc, w*.35, 1.8*esc, 0, 0, 6.284); c.fill();
+    // Columna central y cuenca superior
+    c.fillStyle = "#a2aab8";
+    c.fillRect(px + w/2 - 1.2*esc, base - 6.5*esc, 2.4*esc, 4*esc);
+    c.beginPath(); c.ellipse(px + w/2, base - 6.5*esc, 3.5*esc, 1.5*esc, 0, 0, 6.284); c.fill();
+    // Chorro de agua burbujeante animado
+    const chorro = Math.abs(Math.sin(ahora / 220)) * 2.5 * esc;
+    c.fillStyle = `rgba(225,248,255,${0.75 + 0.25 * Math.sin(ahora / 180)})`;
+    c.fillRect(px + w/2 - 0.8*esc, base - 9.5*esc - chorro, 1.6*esc, 3*esc + chorro);
+    return;
+  }
+
+  /* ================= MERCADO ================= */
+  if (d.mercado || d.tipo === "mercado") {
+    // Postes de madera
+    c.fillStyle = "#5c3c1e";
+    c.fillRect(px + 1.5*esc, base - 6*esc, 1.5*esc, 6*esc);
+    c.fillRect(px + w - 3*esc, base - 6*esc, 1.5*esc, 6*esc);
+    c.fillRect(px + w/2 - 0.7*esc, base - 6*esc, 1.4*esc, 6*esc);
+    // Mostrador de tablas
+    c.fillStyle = "#8a582c";
+    c.fillRect(px + 2*esc, base - 4.2*esc, w - 4*esc, 2.4*esc);
+    // Frutas y mercancías en mostrador
+    c.fillStyle = "#d94336"; c.fillRect(px + 3*esc, base - 4.6*esc, 2*esc, 1.8*esc); // manzanas
+    c.fillStyle = "#63b84b"; c.fillRect(px + 6*esc, base - 4.6*esc, 2*esc, 1.8*esc); // verduras
+    c.fillStyle = "#e0b043"; c.fillRect(px + 9*esc, base - 4.6*esc, 2.5*esc, 1.8*esc); // panes
+    // Toldo a rayas ondeante
+    const coloresToldo = seed > 0.5 ? ["#d93829", "#f5ecd0"] : ["#2c6db8", "#f4d03f"];
+    for (let i = 0; i < 6; i++) {
+      c.fillStyle = coloresToldo[i % 2];
+      c.fillRect(px + (1.2 + i * 2.3) * esc, base - 9.5 * esc, 2.3 * esc, 4.5 * esc);
+    }
+    // Cenefa con flecos del toldo
+    c.fillStyle = "#2c1c0c";
+    c.fillRect(px + 1*esc, base - 5.2*esc, w - 2*esc, 0.8*esc);
+    return;
+  }
+
+  /* ================= SANTUARIO ================= */
+  if (d.santuario || d.tipo === "santuario") {
+    // Megalitos de piedra sagrada
+    c.fillStyle = "#857a67";
+    c.fillRect(px + 2*esc, base - 10*esc, 2.5*esc, 10*esc);
+    c.fillRect(px + w - 4.5*esc, base - 10*esc, 2.5*esc, 10*esc);
+    c.fillRect(px + 1.5*esc, base - 11.5*esc, w - 3*esc, 2.2*esc);
+    // Altar interior
+    c.fillStyle = "#baa888";
+    c.fillRect(px + 4.5*esc, base - 4*esc, w - 9*esc, 4*esc);
+    // Orbe sagrado levitante con partículas
+    const floatY = Math.sin(ahora / 300 + e.x) * 1.5 * esc;
+    const gradOrbe = c.createRadialGradient(px + w/2, base - 7*esc + floatY, 0,
+                                           px + w/2, base - 7*esc + floatY, 3.5*esc);
+    gradOrbe.addColorStop(0, "#ffffff");
+    gradOrbe.addColorStop(0.4, "#ffd700");
+    gradOrbe.addColorStop(1, "rgba(232,182,76,0)");
+    c.fillStyle = gradOrbe;
+    c.beginPath(); c.arc(px + w/2, base - 7*esc + floatY, 3.5*esc, 0, 6.284); c.fill();
+    return;
+  }
+
+  /* ================= PUERTO ================= */
+  if (d.muelle || d.tipo === "puerto") {
+    // Pilotes de madera sobre el agua
+    c.fillStyle = "#2e1e12";
+    c.fillRect(px + 2*esc, base - 2*esc, 1.8*esc, 4*esc);
+    c.fillRect(px + w - 4*esc, base - 2*esc, 1.8*esc, 4*esc);
+    // Tablones del muelle
+    c.fillStyle = "#5a3a20";
+    c.fillRect(px + 1*esc, base - 4.5*esc, w - 2*esc, 3.5*esc);
+    c.fillStyle = "#3e2715";
+    for (let i = 2; i < w - 2*esc; i += 3*esc) c.fillRect(px + i, base - 4.5*esc, 0.8*esc, 3.5*esc);
+    // Barco amarrado cabeceando suavemente
+    const barcaY = Math.sin(ahora / 500 + e.x) * 1.2 * esc;
+    c.fillStyle = "#7a4e28";
+    c.beginPath();
+    c.moveTo(px + w - 3*esc, base - 2*esc + barcaY);
+    c.lineTo(px + w + 4*esc, base - 2*esc + barcaY);
+    c.lineTo(px + w + 2*esc, base + 2*esc + barcaY);
+    c.lineTo(px + w - 1*esc, base + 2*esc + barcaY);
+    c.closePath(); c.fill();
+    // Mástil y vela blanca recogida
+    c.fillStyle = "#3e2715";
+    c.fillRect(px + w + 0.5*esc, base - 7*esc + barcaY, 1*esc, 6*esc);
+    c.fillStyle = "#f0ebe1";
+    c.fillRect(px + w - 0.5*esc, base - 6*esc + barcaY, 2.5*esc, 2*esc);
+    // Barril en muelle
+    c.fillStyle = "#3e2715";
+    c.fillRect(px + 2.5*esc, base - 6.5*esc, 2.2*esc, 2.2*esc);
+    return;
+  }
+
+  /* ================= GRANJA ================= */
+  if (d.campo || d.tipo === "granja") {
+    // Granero de madera roja
+    c.fillStyle = "#8f2e24";
+    c.fillRect(px + 2*esc, base - 8.5*esc, w - 6*esc, 8.5*esc);
+    // Tablas de madera verticales
+    c.fillStyle = "#6b1e16";
+    c.fillRect(px + 2*esc, base - 8.5*esc, 0.8*esc, 8.5*esc);
+    c.fillRect(px + w - 4.8*esc, base - 8.5*esc, 0.8*esc, 8.5*esc);
+    // Cruz blanca en la puerta
+    c.fillStyle = "#e8e0d5";
+    c.fillRect(px + 3.5*esc, base - 4.5*esc, 3.5*esc, 4.5*esc);
+    c.fillStyle = "#8f2e24";
+    c.fillRect(px + 4.2*esc, base - 4*esc, 2.1*esc, 3.5*esc);
+    // Techo a dos aguas con paja o chapa
+    c.fillStyle = "#4a3525";
+    c.beginPath();
+    c.moveTo(px + 1*esc, base - 8.5*esc);
+    c.lineTo(px + (w - 4*esc)/2 + 2*esc, base - 12*esc);
+    c.lineTo(px + w - 3*esc, base - 8.5*esc);
+    c.closePath(); c.fill();
+    // Silo de piedra adosado
+    c.fillStyle = "#6d7078";
+    c.fillRect(px + w - 4*esc, base - 10*esc, 3*esc, 10*esc);
+    c.fillStyle = "#3e424a";
+    c.beginPath(); c.moveTo(px + w - 4.5*esc, base - 10*esc); c.lineTo(px + w - 2.5*esc, base - 12.5*esc); c.lineTo(px - 0.5*esc + w, base - 10*esc); c.fill();
+    // Aspas de molino de viento giratorias
+    const angMolino = ahora / 800 + e.x * 2;
+    const mx = px + (w - 4*esc)/2 + 2*esc, my = base - 12*esc;
+    c.strokeStyle = "#f5f0e6";
+    c.lineWidth = 1.2 * esc;
+    c.beginPath();
+    c.moveTo(mx + Math.cos(angMolino)*4*esc, my + Math.sin(angMolino)*4*esc);
+    c.lineTo(mx - Math.cos(angMolino)*4*esc, my - Math.sin(angMolino)*4*esc);
+    c.moveTo(mx + Math.cos(angMolino + 1.57)*4*esc, my + Math.sin(angMolino + 1.57)*4*esc);
+    c.lineTo(mx - Math.cos(angMolino + 1.57)*4*esc, my - Math.sin(angMolino + 1.57)*4*esc);
+    c.stroke();
+    return;
+  }
+
+  /* ================= TALLER / HERRERÍA ================= */
+  if (d.fuelle || d.tipo === "taller") {
+    // Muros de piedra oscura de herrería
+    c.fillStyle = "#4e5159";
+    c.fillRect(px + 2*esc, base - 9*esc, w - 4*esc, 9*esc);
+    // Techo de teja o pizarra
+    c.fillStyle = "#8a3a26";
+    c.beginPath();
+    c.moveTo(px + 0.5*esc, base - 9*esc);
+    c.lineTo(px + w/2, base - 12.5*esc);
+    c.lineTo(px + w - 0.5*esc, base - 9*esc);
+    c.closePath(); c.fill();
+    // Hogar / fragua abierta con fuego incandescente pulsante
+    const fuegoBri = 0.75 + 0.25 * Math.sin(ahora / 120 + e.x * 5);
+    c.fillStyle = "#1a120c";
+    c.fillRect(px + 3.5*esc, base - 5.5*esc, 4.5*esc, 5.5*esc);
+    c.fillStyle = `rgba(255, 120, 20, ${fuegoBri})`;
+    c.fillRect(px + 4.2*esc, base - 4.5*esc, 3.1*esc, 4*esc);
+    c.fillStyle = `rgba(255, 230, 80, ${fuegoBri})`;
+    c.fillRect(px + 4.8*esc, base - 3*esc, 1.9*esc, 2.5*esc);
+    // Yunque exterior con martillo
+    c.fillStyle = "#22242a";
+    c.fillRect(px + w - 3.5*esc, base - 3.2*esc, 2.2*esc, 3.2*esc);
+    c.fillRect(px + w - 4*esc, base - 3.2*esc, 3*esc, 1*esc);
+    // Chimenea con humo
+    c.fillStyle = "#33363d";
+    c.fillRect(px + w - 4.5*esc, base - 14*esc, 2.5*esc, 6*esc);
+    dibujarHumo(c, px + w - 3.2*esc, base - 14.5*esc, esc, ahora);
+    return;
+  }
+
+  /* ================= TEMPLO ================= */
+  if (d.columnas || d.tipo === "templo") {
+    // Podio escalonado de mármol (3 niveles)
+    c.fillStyle = "#d0cbba";
+    c.fillRect(px + 0.5*esc, base - 1.2*esc, w - 1*esc, 1.2*esc);
+    c.fillRect(px + 1.5*esc, base - 2.4*esc, w - 3*esc, 1.2*esc);
+    // Santuario interior oscuro
+    c.fillStyle = "#2a2218";
+    c.fillRect(px + 3*esc, base - 10*esc, w - 6*esc, 8*esc);
+    // Llama sagrada interior
+    c.fillStyle = "#ffcc33";
+    c.beginPath(); c.arc(px + w/2, base - 5.5*esc, 1.8*esc, 0, 6.284); c.fill();
+    // 4 Columnas de mármol con sombreado 3D
+    for (let i = 0; i < 4; i++) {
+      const colX = px + (2.5 + i * 2.8) * esc;
+      c.fillStyle = "#f5eedc";
+      c.fillRect(colX, base - 10*esc, 1.8*esc, 8*esc);
+      c.fillStyle = "rgba(0,0,0,0.18)";
+      c.fillRect(colX + 1.2*esc, base - 10*esc, 0.6*esc, 8*esc); // sombra columna
+    }
+    // Entablamento y frontón triangular con sol dorado
+    c.fillStyle = "#e8dfc8";
+    c.fillRect(px + 1.5*esc, base - 11.5*esc, w - 3*esc, 1.5*esc);
+    c.beginPath();
+    c.moveTo(px + 1*esc, base - 11.5*esc);
+    c.lineTo(px + w/2, base - 15.5*esc);
+    c.lineTo(px + w - 1*esc, base - 11.5*esc);
+    c.closePath(); c.fill();
+    // Medallón solar dorado
+    c.fillStyle = "#f0c030";
+    c.beginPath(); c.arc(px + w/2, base - 12.8*esc, 1.5*esc, 0, 6.284); c.fill();
+    // Cúpula dorada
+    if (d.cupula || saber > 40) {
+      c.fillStyle = "#e6b422";
+      c.beginPath();
+      c.arc(px + w/2, base - 14*esc, 3.5*esc, Math.PI, 0);
+      c.fill();
+      c.fillStyle = "#ffd700";
+      c.fillRect(px + w/2 - 0.6*esc, base - 18.5*esc, 1.2*esc, 2*esc);
+    }
+    // Pebeteros de fuego sagrado en esquinas
+    c.fillStyle = "#3a2a10";
+    c.fillRect(px + 0.5*esc, base - 4*esc, 1.5*esc, 3*esc);
+    c.fillRect(px + w - 2*esc, base - 4*esc, 1.5*esc, 3*esc);
+    const parpadeo = Math.sin(ahora / 150 + e.x) * 0.8 * esc;
+    c.fillStyle = "#ffaa00";
+    c.beginPath(); c.arc(px + 1.2*esc, base - 4.8*esc + parpadeo, 1.2*esc, 0, 6.284); c.fill();
+    c.beginPath(); c.arc(px + w - 1.2*esc, base - 4.8*esc + parpadeo, 1.2*esc, 0, 6.284); c.fill();
+    return;
+  }
+
+  /* ================= BIBLIOTECA ================= */
+  if (d.tipo === "biblioteca") {
+    // Muros góticos de piedra tallada
+    c.fillStyle = "#4a425c";
+    c.fillRect(px + 2*esc, base - 11*esc, w - 4*esc, 11*esc);
+    // Techo de pizarra morada a dos aguas con pináculos
+    c.fillStyle = "#756296";
+    c.beginPath();
+    c.moveTo(px + 1*esc, base - 11*esc);
+    c.lineTo(px + w/2, base - 15*esc);
+    c.lineTo(px + w - 1*esc, base - 11*esc);
+    c.closePath(); c.fill();
+    // Pináculos en esquinas
+    c.fillStyle = "#363045";
+    c.fillRect(px + 1.5*esc, base - 13*esc, 1.2*esc, 3*esc);
+    c.fillRect(px + w - 2.7*esc, base - 13*esc, 1.2*esc, 3*esc);
+    // Vitrales góticos de colores que brillan
+    const colVitral = ["#4a90e2", "#9b51e0", "#50e3c2"];
+    for (let i = 0; i < 3; i++) {
+      const vx = px + (3.2 + i * 2.8) * esc;
+      c.fillStyle = colVitral[i % 3];
+      c.fillRect(vx, base - 8.5*esc, 1.8*esc, 4.5*esc);
+      c.beginPath(); c.arc(vx + 0.9*esc, base - 8.5*esc, 0.9*esc, Math.PI, 0); c.fill();
+      // Tracería negra
+      c.fillStyle = "#221d2b";
+      c.fillRect(vx + 0.7*esc, base - 8.5*esc, 0.4*esc, 4.5*esc);
+    }
+    // Cúpula de observatorio astronómico con telescopio de bronce
+    c.fillStyle = "#48917e";
+    c.beginPath(); c.arc(px + w/2, base - 14*esc, 2.8*esc, Math.PI, 0); c.fill();
+    c.strokeStyle = "#c89438";
+    c.lineWidth = 1.2 * esc;
+    c.beginPath();
+    c.moveTo(px + w/2 - 0.5*esc, base - 15*esc);
+    c.lineTo(px + w/2 + 2.5*esc, base - 18*esc);
+    c.stroke();
+    return;
+  }
+
+  /* ================= TORRE / FORTALEZA ================= */
+  if (d.almenas || d.tipo === "torre" || d.tipo === "muralla") {
+    // Muro de sillería de fortaleza
+    c.fillStyle = "#555a66";
+    c.fillRect(px + 2*esc, base - h + 3*esc, w - 4*esc, h - 3*esc);
+    // Sombra de volumen
+    c.fillStyle = "rgba(0,0,0,0.22)";
+    c.fillRect(px + w - 4.5*esc, base - h + 3*esc, 2.5*esc, h - 3*esc);
+    // Aspilleras / saeteras
+    c.fillStyle = "#1e2026";
+    c.fillRect(px + w/2 - 0.6*esc, base - h * 0.65, 1.2*esc, 3.5*esc);
+    c.fillRect(px + w/2 - 0.6*esc, base - h * 0.35, 1.2*esc, 3*esc);
+    // Matacanes y almenas
+    c.fillStyle = "#686e7d";
+    c.fillRect(px + 1*esc, base - h + 2*esc, w - 2*esc, 2.5*esc);
+    for (let i = 0; i < 3; i++) {
+      c.fillRect(px + (1.5 + i * 3.8) * esc, base - h - 1*esc, 2.2*esc, 3*esc);
+    }
+    // Bandera o estandarte ondeante
+    if (d.estandarte || d.tipo === "torre") {
+      const wind = Math.sin(ahora / 180 + e.x) * 2 * esc;
+      c.fillStyle = "#222";
+      c.fillRect(px + w - 3.5*esc, base - h - 6*esc, 0.8*esc, 6*esc);
+      c.fillStyle = "#d93829";
+      c.beginPath();
+      c.moveTo(px + w - 2.7*esc, base - h - 6*esc);
+      c.lineTo(px + w + 3.5*esc + wind, base - h - 4.5*esc);
+      c.lineTo(px + w - 2.7*esc, base - h - 3*esc);
+      c.closePath(); c.fill();
+    }
+    return;
+  }
+
+  /* ================= MONUMENTO ================= */
+  if (d.obelisco || d.tipo === "monumento") {
+    // Pedestal escalonado
+    c.fillStyle = "#c2baa4";
+    c.fillRect(px + 1*esc, base - 3*esc, w - 2*esc, 3*esc);
+    c.fillRect(px + 2.5*esc, base - 5.5*esc, w - 5*esc, 2.5*esc);
+    // Obelisco estilizado con runas
+    c.fillStyle = "#e0d8c0";
+    c.beginPath();
+    c.moveTo(px + 3.5*esc, base - 5.5*esc);
+    c.lineTo(px + w/2 - 1*esc, base - h + 2*esc);
+    c.lineTo(px + w/2, base - h);
+    c.lineTo(px + w/2 + 1*esc, base - h + 2*esc);
+    c.lineTo(px + w - 3.5*esc, base - 5.5*esc);
+    c.closePath(); c.fill();
+    // Piramidión dorado en la cima
+    c.fillStyle = "#ffd700";
+    c.beginPath();
+    c.moveTo(px + w/2 - 1.5*esc, base - h + 3*esc);
+    c.lineTo(px + w/2, base - h);
+    c.lineTo(px + w/2 + 1.5*esc, base - h + 3*esc);
+    c.closePath(); c.fill();
+    // Runas brillantes
+    c.fillStyle = `rgba(232, 182, 76, ${0.6 + 0.4 * Math.sin(ahora / 300)})`;
+    c.fillRect(px + w/2 - 0.5*esc, base - h * 0.6, 1*esc, 2*esc);
+    c.fillRect(px + w/2 - 0.5*esc, base - h * 0.4, 1*esc, 2*esc);
+    return;
+  }
+
+  /* ================= VIVIENDAS / CHOZAS ================= */
+  if (d.tipo === "choza" || !d.forma) {
+    if (saber < 20) {
+      // 1. Vivienda tribal de troncos y paja
+      c.fillStyle = "#634024";
+      c.fillRect(px + 3*esc, base - 6*esc, w - 6*esc, 6*esc);
+      // Techo de paja cónica
+      c.fillStyle = "#c4924a";
+      c.beginPath();
+      c.moveTo(px + 1*esc, base - 5.5*esc);
+      c.lineTo(px + w/2, base - 10.5*esc);
+      c.lineTo(px + w - 1*esc, base - 5.5*esc);
+      c.closePath(); c.fill();
+      // Puerta redonda
+      c.fillStyle = "#2c1c0c";
+      c.beginPath(); c.arc(px + w/2, base - 2.5*esc, 1.8*esc, Math.PI, 0); c.fill();
+      c.fillRect(px + w/2 - 1.8*esc, base - 2.5*esc, 3.6*esc, 2.5*esc);
+      // Humo del tejado
+      dibujarHumo(c, px + w/2, base - 11*esc, esc, ahora);
+    } else if (saber < 60) {
+      // 2. Casa medieval con entramado de madera y tejas rojas
+      c.fillStyle = "#e8e3d8"; // revoque blanco
+      c.fillRect(px + 2*esc, base - 8.5*esc, w - 4*esc, 8.5*esc);
+      // Vigas de madera oscura (entramado en X)
+      c.strokeStyle = "#3e2412";
+      c.lineWidth = 0.9 * esc;
+      c.strokeRect(px + 2*esc, base - 8.5*esc, w - 4*esc, 8.5*esc);
+      c.beginPath();
+      c.moveTo(px + 2*esc, base - 8.5*esc); c.lineTo(px + w - 2*esc, base);
+      c.moveTo(px + w - 2*esc, base - 8.5*esc); c.lineTo(px + 2*esc, base);
+      c.stroke();
+      // Techo de teja roja a dos aguas con alero
+      c.fillStyle = "#b84730";
+      c.beginPath();
+      c.moveTo(px + 0.5*esc, base - 8*esc);
+      c.lineTo(px + w/2, base - 12.5*esc);
+      c.lineTo(px + w - 0.5*esc, base - 8*esc);
+      c.closePath(); c.fill();
+      // Ventana con luz cálida
+      const luz = 0.75 + 0.25 * Math.sin(ahora / 400 + e.x);
+      c.fillStyle = `rgba(255, 220, 100, ${luz})`;
+      c.fillRect(px + 3.2*esc, base - 6.5*esc, 2*esc, 2*esc);
+      c.fillStyle = "#3e2412";
+      c.fillRect(px + 4.1*esc, base - 6.5*esc, 0.3*esc, 2*esc);
+      // Puerta de madera
+      c.fillStyle = "#4a2a14";
+      c.fillRect(px + w - 5.5*esc, base - 4.5*esc, 2.5*esc, 4.5*esc);
+      // Chimenea
+      c.fillStyle = "#633828";
+      c.fillRect(px + w - 4.5*esc, base - 13*esc, 2*esc, 5*esc);
+      dibujarHumo(c, px + w - 3.5*esc, base - 13.5*esc, esc, ahora);
+    } else {
+      // 3. Mansión/villa monumental de sillería de piedra y pizarra
+      c.fillStyle = "#9c9688";
+      c.fillRect(px + 1.5*esc, base - 9.5*esc, w - 3*esc, 9.5*esc);
+      // Quoins / esquineros de piedra
+      c.fillStyle = "#736d60";
+      for (let yq = 1; yq < 9; yq += 2) {
+        c.fillRect(px + 1.5*esc, base - yq*esc - 1.2*esc, 1.2*esc, 1.2*esc);
+        c.fillRect(px + w - 2.7*esc, base - yq*esc - 1.2*esc, 1.2*esc, 1.2*esc);
+      }
+      // Techo mansarda de pizarra azulada
+      c.fillStyle = "#3e4d5c";
+      c.beginPath();
+      c.moveTo(px + 1*esc, base - 9.5*esc);
+      c.lineTo(px + 3*esc, base - 13.5*esc);
+      c.lineTo(px + w - 3*esc, base - 13.5*esc);
+      c.lineTo(px + w - 1*esc, base - 9.5*esc);
+      c.closePath(); c.fill();
+      // Ventanas arqueadas elegantes con luz
+      c.fillStyle = "#ffe078";
+      c.fillRect(px + 3.2*esc, base - 7.5*esc, 2.2*esc, 2.8*esc);
+      c.fillRect(px + w - 5.4*esc, base - 7.5*esc, 2.2*esc, 2.8*esc);
+      // Puerta señorial con arco
+      c.fillStyle = "#2c1c12";
+      c.fillRect(px + w/2 - 1.4*esc, base - 4.5*esc, 2.8*esc, 4.5*esc);
+      // Farol exterior
+      c.fillStyle = "#ffd700";
+      c.fillRect(px + w/2 + 2*esc, base - 4*esc, 0.8*esc, 1.2*esc);
+    }
+    return;
+  }
+
+  /* ================= ARQUETIPOS PROCEDURALES DEL HACEDOR ================= */
+  if (d.forma === "pilar") {
+    c.fillStyle = d.muro;
+    c.fillRect(px + w/2 - 2.5*esc, base - h + 3*esc, 5*esc, h - 3*esc);
+    c.fillRect(px + w/2 - 3.8*esc, base - 3*esc, 7.6*esc, 3*esc);
+    c.fillRect(px + w/2 - 3.8*esc, base - h + 1.5*esc, 7.6*esc, 2.5*esc);
+    c.fillStyle = d.colorTema;
+    c.beginPath(); c.arc(px + w/2, base - h, 3.5*esc, 0, 6.284); c.fill();
+    return;
+  }
+
+  if (d.forma === "piramide") {
+    const niveles = 4;
+    for (let i = 0; i < niveles; i++) {
+      const nw = w - (i * 3.2)*esc;
+      const nh = (h / niveles);
+      c.fillStyle = i % 2 === 0 ? d.muro : d.techo;
+      c.fillRect(px + (i * 1.6)*esc, base - (i + 1)*nh, nw, nh + .5);
+    }
+    c.fillStyle = "#ffd966";
+    c.fillRect(px + w/2 - 1.8*esc, base - h - 1.8*esc, 3.6*esc, 2.5*esc);
+    return;
+  }
+
+  if (d.forma === "arco") {
+    c.fillStyle = d.muro;
+    c.fillRect(px + 2*esc, base - h, 3.5*esc, h);
+    c.fillRect(px + w - 5.5*esc, base - h, 3.5*esc, h);
+    c.fillRect(px + 1*esc, base - h, w - 2*esc, 3.5*esc);
+    c.save();
+    c.globalAlpha = .35 + .25*Math.sin(ahora/600);
+    c.fillStyle = d.colorTema;
+    c.fillRect(px + 5.5*esc, base - h + 3.5*esc, w - 11*esc, h - 3.5*esc);
+    c.restore();
+    return;
+  }
+
+  if (d.forma === "torre_magica") {
+    c.fillStyle = d.muro;
+    c.fillRect(px + w/2 - 3*esc, base - h + 5*esc, 6*esc, h - 5*esc);
+    c.fillStyle = d.techo;
+    c.beginPath();
+    c.moveTo(px + w/2 - 4.5*esc, base - h + 5*esc);
+    c.lineTo(px + w/2, base - h);
+    c.lineTo(px + w/2 + 4.5*esc, base - h + 5*esc);
+    c.closePath(); c.fill();
+    c.fillStyle = d.colorTema;
+    c.beginPath(); c.arc(px + w/2, base - h - 2.5*esc, 3*esc, 0, 6.284); c.fill();
+    return;
+  }
+
+  if (d.forma === "coliseo") {
+    c.fillStyle = d.muro;
+    c.beginPath(); c.ellipse(px + w/2, base - h/2, w*.46, h*.46, 0, 0, 6.284); c.fill();
+    c.fillStyle = "#1a1c24";
+    c.beginPath(); c.ellipse(px + w/2, base - h/2, w*.28, h*.28, 0, 0, 6.284); c.fill();
+    c.fillStyle = d.techo;
+    for (let i = 0; i < 6; i++) {
+      const ang = i * Math.PI / 3;
+      c.fillRect(px + w/2 + Math.cos(ang)*w*.38 - 1*esc, base - h/2 + Math.sin(ang)*h*.38 - 1.5*esc, 2*esc, 3*esc);
+    }
+    return;
+  }
+
+  if (d.forma === "arbol_sagrado") {
+    c.fillStyle = "#4a331c";
+    c.fillRect(px + w/2 - 2*esc, base - h*.55, 4*esc, h*.55);
+    c.fillStyle = d.colorTema;
+    c.beginPath(); c.arc(px + w/2, base - h*.65, w*.46, 0, 6.284); c.fill();
+    c.fillStyle = "#ffffff";
+    c.globalAlpha = .28 + .18*Math.sin(ahora/500);
+    c.beginPath(); c.arc(px + w/2 - 2*esc, base - h*.7, 2.2*esc, 0, 6.284); c.fill();
+    c.globalAlpha = 1.0;
+    return;
+  }
+
+  if (d.forma === "sombra") {
+    c.fillStyle = "#14161f";
+    c.fillRect(px + 2*esc, base - h, w - 4*esc, h);
+    c.fillStyle = "#5c3d7a";
+    c.beginPath();
+    c.moveTo(px + 2*esc, base - h);
+    c.lineTo(px + w/2, base - h - 4*esc);
+    c.lineTo(px + w - 2*esc, base - h);
+    c.closePath(); c.fill();
+    return;
+  }
+
+  // Fallback estándar
+  c.fillStyle = d.muro;
+  c.fillRect(px + 2.5*esc, base - h + 4*esc, w - 5*esc, h - 4*esc);
+  c.fillStyle = d.techo;
+  c.beginPath();
+  c.moveTo(px + 1*esc, base - h + 4*esc);
+  c.lineTo(px + w/2, base - h);
+  c.lineTo(px + w - 1*esc, base - h + 4*esc);
+  c.closePath(); c.fill();
+}
+
+function dibujarHumo(c, hx, hy, esc, ahora) {
+  const t1 = (ahora / 500) % 1;
+  const t2 = ((ahora / 500) + 0.5) % 1;
+  c.save();
+  c.fillStyle = `rgba(220, 225, 235, ${(1 - t1) * 0.28})`;
+  c.beginPath();
+  c.arc(hx + Math.sin(ahora / 350) * 1.5 * esc, hy - t1 * 8 * esc, (1.2 + t1 * 2.2) * esc, 0, 6.284);
+  c.fill();
+  c.fillStyle = `rgba(220, 225, 235, ${(1 - t2) * 0.28})`;
+  c.beginPath();
+  c.arc(hx + Math.sin(ahora / 350 + 1.5) * 1.5 * esc, hy - t2 * 8 * esc, (1.2 + t2 * 2.2) * esc, 0, 6.284);
+  c.fill();
+  c.restore();
+}
+
+/* ---------------- gente y bichos: caminan de verdad ---------------- */
+function cuerpo(id, x, y) {
+  let b = cuerpos.get(id);
+  if (!b) {
+    b = { x, y, dir: 1, paso: Math.random() * 10, wp: 0 };
+    cuerpos.set(id, b);
+  }
+  return b;
+}
+
+function avanzarSer(b, a, dt) {
+  let destX = a.x, destY = a.y;
+  if (a.r && a.r.length > 0) {
+    if (b.wp === undefined || b.wp >= a.r.length) b.wp = 0;
+    const w0 = a.r[b.wp];
+    if (Math.hypot(w0[0] - b.x, w0[1] - b.y) < 0.40 && b.wp < a.r.length - 1) {
+      b.wp++;
+    }
+    const target = a.r[Math.min(b.wp, a.r.length - 1)];
+    destX = target[0]; destY = target[1];
+  } else if (a.tx !== undefined && a.ty !== undefined && Math.hypot(a.tx - a.x, a.ty - a.y) > 0.1) {
+    destX = a.tx; destY = a.ty;
+  }
+
+  const dx = destX - b.x, dy = destY - b.y, d = Math.hypot(dx, dy);
+  const vel = Math.max(2.0, Math.min(4.2, (a.e || 100) / 28));
+
+  if (d > 0.04) {
+    const paso = Math.min(d, vel * dt);
+    b.x += (dx / d) * paso;
+    b.y += (dy / d) * paso;
+    if (Math.abs(dx) > 0.03) b.dir = dx > 0 ? 1 : -1;
+    b.paso += paso * 3.8;
+  } else {
+    b.paso += dt * 1.8;
+  }
+
+  const distServ = Math.hypot(a.x - b.x, a.y - b.y);
+  if (distServ > 5.0) {
+    b.x = a.x; b.y = a.y;
+  } else if (distServ > 0.6 && (!a.r || a.r.length === 0)) {
+    b.x += (a.x - b.x) * dt * 2.5;
+    b.y += (a.y - b.y) * dt * 2.5;
+  }
+}
+
+function avanzarCriatura(b, cr, dt) {
+  let destX = cr.tx !== undefined ? cr.tx : cr.x;
+  let destY = cr.ty !== undefined ? cr.ty : cr.y;
+  const dx = destX - b.x, dy = destY - b.y, d = Math.hypot(dx, dy);
+  if (d > 0.05) {
+    const paso = Math.min(d, 1.8 * dt);
+    b.x += (dx / d) * paso;
+    b.y += (dy / d) * paso;
+    if (Math.abs(dx) > 0.03) b.dir = dx > 0 ? 1 : -1;
+    b.paso += paso * 3.0;
+  } else {
+    b.paso += dt * 1.2;
+  }
+}
+
+function actualizarDestinos(agentes, criaturas) {
+  for (const a of (agentes || [])) {
+    let b = cuerpos.get("a" + a.i);
+    if (!b) b = cuerpo("a" + a.i, a.x, a.y);
+    b.wp = 0;
+  }
+  for (const cr of (criaturas || [])) {
+    let b = cuerpos.get("c" + cr.i);
+    if (!b) b = cuerpo("c" + cr.i, cr.x, cr.y);
+  }
+}
+
+function dibujarAgente(c, a, b, ox, oy, esc) {
+  const of = OFICIO[a.o] || { c:"#c9ced8", h:"#2a2a2a" };
+  const px = ox + (b.x*TILE + 4)*esc, py = oy + (b.y*TILE + 1)*esc, s = esc;
+  const mov = (b.paso % 1) < .5 ? 0 : 1;
+  const bob = Math.sin(b.paso * 6) * .5 * s;
+
+  const cl = (snap && snap.clima) || "despejado";
+  const sombra = cl === "despejado" ? .34 : cl === "tormenta" ? .08 : .18;
+  c.fillStyle = `rgba(0,0,0,${sombra})`;
+  c.beginPath(); c.ellipse(px + 4*s, py + 14*s, 3.6*s, 1.5*s, 0, 0, 6.284); c.fill();
+
+  c.fillStyle = "#20242c";
+  c.fillRect(px + (mov ? 1.2 : 2.2)*s, py + 11*s + bob, 2*s, 3.4*s);
+  c.fillRect(px + (mov ? 4.8 : 3.8)*s, py + 11*s + bob, 2*s, 3.4*s);
+  c.fillStyle = of.c;
+  c.fillRect(px + 1.2*s, py + 5.4*s + bob, 5.6*s, 6*s);
+  c.fillStyle = "rgba(0,0,0,.18)";
+  c.fillRect(px + (b.dir > 0 ? 5.4 : 1.2)*s, py + 5.4*s + bob, 1.4*s, 6*s);
+  c.fillStyle = of.c;
+  c.fillRect(px + (b.dir > 0 ? 6.2 : .6)*s, py + (mov ? 6.4 : 7.2)*s + bob, 1.4*s, 3.6*s);
+  c.fillStyle = "#f0c9a0";
+  c.fillRect(px + 1.9*s, py + 1.4*s + bob, 4.2*s, 4.2*s);
+  c.fillStyle = of.h;
+  c.fillRect(px + 1.9*s, py + 1.4*s + bob, 4.2*s, 1.6*s);
+  c.fillStyle = "#1b1b22";
+  c.fillRect(px + (b.dir > 0 ? 4.4 : 2.4)*s, py + 3.3*s + bob, 1*s, 1*s);
+
+  if (a.o === "talador" || a.o === "constructor") {
+    c.fillStyle = "#6b4a2a"; c.fillRect(px + (b.dir > 0 ? 7.2 : 0)*s, py + 4.4*s + bob, 1*s, 6*s);
+    c.fillStyle = "#a8adb8"; c.fillRect(px + (b.dir > 0 ? 6.8 : -.4)*s, py + 4*s + bob, 1.8*s, 1.8*s);
+  } else if (a.o === "pescador") {
+    c.fillStyle = "#c9b078"; c.fillRect(px + (b.dir > 0 ? 7.2 : 0)*s, py + 3.4*s + bob, .8*s, 7*s);
+  } else if (a.o === "sacerdote") {
+    c.fillStyle = "rgba(232,182,76,.28)";
+    c.beginPath(); c.arc(px + 4*s, py + 3*s + bob, 5.2*s, 0, 6.284); c.fill();
+  } else if (a.o === "erudito") {
+    c.fillStyle = "#dfe6f2"; c.fillRect(px + (b.dir > 0 ? 6.6 : .2)*s, py + 7*s + bob, 2.4*s, 1.8*s);
+  } else if (a.o === "granjero" || a.o === "recolector") {
+    c.fillStyle = "#8a6a35";                              // canasto
+    c.fillRect(px + (b.dir > 0 ? 6.6 : 0)*s, py + 7.6*s + bob, 2.2*s, 2.2*s);
+    c.fillStyle = a.o === "granjero" ? "#d9bb4e" : "#8fd67a";   // lo que lleva adentro
+    c.fillRect(px + (b.dir > 0 ? 6.8 : .2)*s, py + 7.2*s + bob, 1.8*s, .9*s);
+  } else if (a.o === "guardia") {
+    c.fillStyle = "#9aa3b0"; c.fillRect(px + (b.dir > 0 ? 7 : .2)*s, py + 5.4*s + bob, 1*s, 5*s);
+  }
+  if (a.e < 25) { c.fillStyle = "#e05c5c"; c.fillRect(px + 2.6*s, py - 2.4*s + bob, 3*s, 1.6*s); }
+  if (a.j) {                                    // el que manda lleva corona
+    c.fillStyle = "#e8b64c";
+    c.fillRect(px + 1.9*s, py - .6*s + bob, 4.2*s, 1.2*s);
+    c.fillRect(px + 1.9*s, py - 2*s + bob, 1*s, 1.6*s);
+    c.fillRect(px + 3.6*s, py - 2.4*s + bob, 1*s, 2*s);
+    c.fillRect(px + 5.2*s, py - 2*s + bob, 1*s, 1.6*s);
+  }
+  if (a.l) {                                    // nacio con estrella
+    const t2 = performance.now();
+    c.save();
+    c.globalAlpha = .18 + .16 * Math.abs(Math.sin(t2 / 700 + a.i));
+    c.fillStyle = "#f2e6b0";
+    c.beginPath(); c.arc(px + 4*s, py + 6*s + bob, 8*s, 0, 6.284); c.fill();
+    c.restore();
+  }
+
+  // lo que esta haciendo ahora mismo
+  const act = ACCION[a.a];
+  if (act) {
+    const t = performance.now();
+    const flota = Math.sin(t / 520 + a.i) * 1.2 * s;
+    const cx = px + 4*s, cy = py - 3.2*s + bob + flota;
+    c.save();
+    c.fillStyle = act.c;
+    c.globalAlpha = .92;
+    if (act.p === "martillo") {                 // golpe ritmico
+      const golpe = Math.abs(Math.sin(t / 260 + a.i)) * 2.4 * s;
+      c.fillRect(cx - .7*s, cy - golpe, 1.4*s, 3.4*s);
+      c.fillRect(cx - 2.2*s, cy - golpe - 1*s, 4.4*s, 1.6*s);
+    } else if (act.p === "chip") {              // astillas saltando
+      for (let i = 0; i < 3; i++) {
+        const f = ((t / 380 + i / 3 + a.i) % 1);
+        c.globalAlpha = .9 * (1 - f);
+        c.fillRect(cx - 2*s + f * 5*s, cy - f * 4*s, 1.3*s, 1.3*s);
+      }
+    } else if (act.p === "espiga") {
+      c.fillRect(cx - .6*s, cy - 1*s, 1.2*s, 3.4*s);
+      c.fillRect(cx - 2*s, cy - 1.4*s, 4*s, 1.2*s);
+    } else if (act.p === "gota") {
+      const f = ((t / 620 + a.i) % 1);
+      c.globalAlpha = .9 * (1 - f);
+      c.beginPath(); c.arc(cx, cy + f * 5*s, 1.3*s, 0, 6.284); c.fill();
+    } else if (act.p === "hoja") {
+      c.beginPath(); c.ellipse(cx, cy, 2*s, 1.2*s, Math.sin(t/700 + a.i) * .5, 0, 6.284); c.fill();
+    } else if (act.p === "pez") {
+      c.beginPath(); c.ellipse(cx, cy, 2.2*s, 1.1*s, 0, 0, 6.284); c.fill();
+      c.beginPath();
+      c.moveTo(cx - 2*s, cy); c.lineTo(cx - 3.6*s, cy - 1.2*s);
+      c.lineTo(cx - 3.6*s, cy + 1.2*s); c.fill();
+    } else if (act.p === "halo") {
+      c.globalAlpha = .30 + .25 * Math.abs(Math.sin(t / 800 + a.i));
+      c.beginPath(); c.arc(cx, cy + 1*s, 3.4*s, 0, 6.284); c.fill();
+    } else if (act.p === "libro") {
+      c.fillRect(cx - 2.2*s, cy - 1.2*s, 4.4*s, 3*s);
+      c.fillStyle = "#0e1219"; c.fillRect(cx - .2*s, cy - 1.2*s, .4*s, 3*s);
+    } else if (act.p === "ojo") {
+      c.globalAlpha = .25 + .3 * Math.abs(Math.sin(t / 1100 + a.i));
+      c.beginPath(); c.ellipse(cx, cy + 1*s, 3*s, 1.6*s, 0, 0, 6.284); c.fill();
+    }
+    c.restore();
+  }
+}
+
+function dibujarCriatura(c, cr, b, ox, oy, esc, ahora) {
+  const spec = (snap && snap.especies && snap.especies[cr.e]) || {};
+  const ef = spec.efecto || {};
+  const px = ox + (b.x*TILE + 4)*esc, py = oy + (b.y*TILE + 3)*esc, s = esc;
+  const col = COLOR_EFECTO[ef.sobre] || "#a0a8b4";
+  const cond = spec.conducta || "terrestre";
+
+  if (cond === "arraigada") {
+    const lat = Math.sin(ahora/1300 + cr.i) * .8 * s;
+    c.strokeStyle = "#2f6a3a"; c.lineWidth = 1.4*s;
+    c.beginPath(); c.moveTo(px + 4*s, py + 8*s); c.lineTo(px + 4*s + lat, py + 2*s); c.stroke();
+    c.fillStyle = col;
+    c.beginPath(); c.arc(px + 4*s + lat, py + 1.4*s, 2.6*s, 0, 6.284); c.fill();
+    return;
+  }
+  if (cond === "acuatica") {
+    const cola = Math.sin(ahora/220 + cr.i) * 1.2 * s;
+    c.fillStyle = col;
+    c.beginPath(); c.ellipse(px + 4*s, py + 5*s, 3.2*s, 1.8*s, 0, 0, 6.284); c.fill();
+    c.beginPath();
+    c.moveTo(px + (b.dir > 0 ? 1 : 7)*s, py + 5*s);
+    c.lineTo(px + (b.dir > 0 ? -1.4 : 9.4)*s, py + 3.6*s + cola);
+    c.lineTo(px + (b.dir > 0 ? -1.4 : 9.4)*s, py + 6.4*s + cola);
+    c.fill();
+    return;
+  }
+  const trote = Math.sin(b.paso * 7) * .6 * s;
+  c.fillStyle = col;
+  c.fillRect(px + 1.2*s, py + 3.4*s, 5.6*s, 3.2*s);
+  c.fillRect(px + (b.dir > 0 ? 6.2 : .2)*s, py + 1.8*s, 2.4*s, 2.4*s);
+  c.fillStyle = "rgba(0,0,0,.22)";
+  c.fillRect(px + 1.2*s, py + 5.4*s, 5.6*s, 1.2*s);
+  c.fillStyle = col;
+  c.fillRect(px + 1.8*s, py + 6.4*s + trote, 1.1*s, 2.2*s);
+  c.fillRect(px + 5.2*s, py + 6.4*s - trote, 1.1*s, 2.2*s);
+}
+
+/* ---------------- capas de encima ---------------- */
+function registrarCambios(lista) {
+  for (const c of lista || []) {
+    const clave = c.tick + ":" + c.tipo + ":" + JSON.stringify(c.puntos || c.centro || "");
+    if (cambiosVistos.has(clave)) continue;
+    cambiosVistos.add(clave);
+    const d = DESTELLO[c.tipo]; if (!d) continue;
+    destellos.push({
+      puntos: c.puntos || (c.centro ? [c.centro] : []), tipo: c.tipo,
+      hasta: performance.now() + d.ms, radio: c.radio || 0,
+      etiqueta: c.tipo === "batalla"
+                  ? `${c.causa}: ${c.muertos} muertos`
+                : c.tipo === "peste" ? `peste: ${c.muertos} muertos`
+                : (c.rehecha ? "rehecho: " : "") +
+                  (c.nombre || c.especie || c.causa || c.obra || ""),
+      rehecha: !!c.rehecha,
+    });
+  }
+  if (cambiosVistos.size > 400) cambiosVistos = new Set([...cambiosVistos].slice(-200));
+}
+
+let mostrarCiudades = true;
+function toggleCiudades() {
+  mostrarCiudades = !mostrarCiudades;
+  const btn = document.getElementById("btn-toggle-ciudades");
+  if (btn) {
+    if (mostrarCiudades) {
+      btn.classList.add("activo");
+      btn.textContent = "🏷️ Ciudades (ON)";
+    } else {
+      btn.classList.remove("activo");
+      btn.textContent = "🏷️ Ciudades (OFF)";
+    }
+  }
+}
+
+function dibujarCiudades(c, ox, oy, esc) {
+  const ciudades = (snap.lugares || []).filter(l => l.ciudad);
+
+  for (const l of ciudades) {
+    const cx = ox + (l.x + .5)*TILE*esc, cy = oy + (l.y + .5)*TILE*esc;
+    const obras = l.obras || l.pico_obras || 0;
+
+    c.save();
+    // Halo urbano en el suelo de la plaza
+    const halo = c.createRadialGradient(cx, cy, 2 * esc, cx, cy, 16 * esc);
+    halo.addColorStop(0, "rgba(232,182,76,.18)");
+    halo.addColorStop(0.7, "rgba(232,182,76,.04)");
+    halo.addColorStop(1, "rgba(232,182,76,0)");
+    c.fillStyle = halo;
+    c.beginPath(); c.arc(cx, cy, 16 * esc, 0, 6.284); c.fill();
+
+    // Perímetro municipal sutil
+    c.strokeStyle = "rgba(232,182,76,.28)"; c.lineWidth = 0.8;
+    c.setLineDash([3, 3]);
+    c.beginPath(); c.arc(cx, cy, 15 * esc, 0, 6.284); c.stroke();
+    c.setLineDash([]);
+    c.restore();
+
+    if (!mostrarCiudades) continue;
+
+    // Rótulo compacto y legible
+    const icon = obras > 40 ? "👑 " : "🏰 ";
+    const nombre = (l.nombre || "Ciudad").toUpperCase();
+    const fontTam = Math.max(9, Math.round(6.5 * esc));
+    c.save();
+    c.font = `bold ${fontTam}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace`;
+    const tw = c.measureText(icon + nombre).width;
+    const ch = fontTam + 6 * esc;
+    const cTop = cy - 14 * esc - ch;
+    const cLeft = cx - tw / 2 - 5 * esc;
+    const cw = tw + 10 * esc;
+
+    // Sombra del rótulo
+    c.fillStyle = "rgba(0,0,0,.65)";
+    c.fillRect(cLeft + 1.5, cTop + 1.5, cw, ch);
+
+    // Fondo del rótulo
+    c.fillStyle = "rgba(10, 14, 22, 0.90)";
+    c.fillRect(cLeft, cTop, cw, ch);
+
+    // Borde dorado
+    c.strokeStyle = obras > 40 ? "#ffd966" : "#d4af37";
+    c.lineWidth = 1;
+    c.strokeRect(cLeft, cTop, cw, ch);
+
+    // Texto con corona/castillo
+    c.textAlign = "center";
+    c.fillStyle = "#fff8dc";
+    c.fillText(icon + nombre, cx, cTop + fontTam + 1.5 * esc);
+    c.restore();
+  }
+}
+
+function dibujarDestellos(c, ox, oy, esc, ahora) {
+  destellos = destellos.filter(d => d.hasta > ahora);
+  for (const d of destellos) {
+    const cfgD = DESTELLO[d.tipo];
+    const rest = (d.hasta - ahora) / cfgD.ms;
+    c.save();
+    c.globalAlpha = Math.min(1, rest*1.4) * (.35 + .65*Math.abs(Math.sin(ahora/330)));
+    c.strokeStyle = d.rehecha ? "#e8b64c" : cfgD.color; c.lineWidth = Math.max(1.5, 2*esc);
+    for (const [px, py] of d.puntos) {
+      const x = ox + (px + .5)*TILE*esc, y = oy + (py + .5)*TILE*esc;
+      const r = (d.radio ? d.radio*TILE*esc : TILE*esc*1.1) * (1.4 - rest*.35);
+      c.beginPath(); c.arc(x, y, r, 0, 6.284); c.stroke();
+    }
+    if (d.etiqueta && d.puntos.length) {
+      const [px, py] = d.puntos[0];
+      c.globalAlpha = Math.min(1, rest*1.6); c.fillStyle = cfgD.color;
+      c.font = `${Math.max(9, 7*esc)}px ui-monospace, monospace`; c.textAlign = "center";
+      c.fillText(String(d.etiqueta).slice(0, 28), ox + (px + .5)*TILE*esc, oy + py*TILE*esc - 7*esc);
+    }
+    c.restore();
+  }
+}
+
+const pajaros = Array.from({ length: 7 }, (_, i) => ({
+  x: Math.random(), y: Math.random() * .5, v: .012 + Math.random() * .02, f: i,
+}));
+
+function dibujarPajaros(c, w, h, ahora) {
+  const clima = (snap && snap.clima) || "despejado";
+  if (clima === "tormenta" || clima === "helada") return;   // con esto no vuelan
+  c.save();
+  c.fillStyle = "rgba(20,26,38,.35)";
+  for (const p of pajaros) {
+    p.x += p.v * .004;
+    if (p.x > 1.1) p.x = -.1;
+    const x = p.x * w, y = p.y * h + Math.sin(ahora / 900 + p.f) * 9;
+    const ala = Math.sin(ahora / 130 + p.f * 2) * 3;
+    c.beginPath();
+    c.moveTo(x - 5, y + ala); c.lineTo(x, y); c.lineTo(x + 5, y + ala);
+    c.lineWidth = 1.4; c.strokeStyle = c.fillStyle; c.stroke();
+  }
+  c.restore();
+}
+
+// ---- CLIMA ----
+// Siempre de dia: oscurecer y aclarar la pantalla cada 36 s marea. Los dias
+// siguen corriendo (se ven en el reloj), pero lo que cambia el aire es el tiempo.
+const CLIMA_LOOK = {
+  despejado: { tinte: null,                 particulas: 0 },
+  nublado:   { tinte: "rgba(150,160,175,.13)", particulas: 0,  nubes: .55 },
+  lluvia:    { tinte: "rgba(90,120,160,.16)",  particulas: 220, nubes: .75, gota: 1 },
+  tormenta:  { tinte: "rgba(50,60,90,.26)",    particulas: 380, nubes: .95, gota: 1.6, rayo: 1 },
+  niebla:    { tinte: "rgba(200,208,220,.22)", particulas: 0,  bruma: 1 },
+  calor:     { tinte: "rgba(255,190,110,.12)", particulas: 0,  calor: 1 },
+  helada:    { tinte: "rgba(190,215,255,.18)", particulas: 130, nieve: 1, nubes: .4 },
+  viento:    { tinte: "rgba(190,205,215,.07)", particulas: 90,  hoja: 1, nubes: .3 },
+};
+
+const gotas = Array.from({ length: 420 }, () => ({
+  x: Math.random(), y: Math.random(), v: .6 + Math.random() * .9, l: .5 + Math.random(),
+}));
+const nubes = Array.from({ length: 9 }, (_, i) => ({
+  x: Math.random(), y: .03 + Math.random() * .3, r: .10 + Math.random() * .14,
+  v: .0016 + Math.random() * .003, f: i,
+}));
+let rayoHasta = 0, rayoX = 0;
+
+/* ---------------- Ciclo Día/Noche ---------------- */
+function colorCielo(hora) {
+  // Devuelve gradiente de cielo según la hora
+  const puntos = [
+    [0,  [2,4,18]], [4, [6,10,32]], [6, [80,55,35]], [8, [135,180,215]],
+    [12, [90,170,235]], [16, [120,185,235]], [18, [255,140,75]],
+    [20, [80,45,65]], [22, [8,12,35]], [24, [2,4,18]]
+  ];
+  let p0 = puntos[0], p1 = puntos[puntos.length-1];
+  for (let i = 0; i < puntos.length - 1; i++) {
+    if (hora >= puntos[i][0] && hora < puntos[i+1][0]) { p0 = puntos[i]; p1 = puntos[i+1]; break; }
+  }
+  const t = (hora - p0[0]) / Math.max(0.01, p1[0] - p0[0]);
+  const interp = (i) => Math.round(p0[1][i] + (p1[1][i]-p0[1][i])*t);
+  return `rgb(${interp(0)},${interp(1)},${interp(2)})`;
+}
+
+function calcularAmbiente(hora) {
+  const puntos = HORA_COLORES;
+  let p0 = puntos[puntos.length - 2], p1 = puntos[puntos.length - 1];
+  for (let i = 0; i < puntos.length - 1; i++) {
+    if (hora >= puntos[i][0] && hora < puntos[i + 1][0]) {
+      p0 = puntos[i]; p1 = puntos[i + 1]; break;
+    }
+  }
+  const t = (hora - p0[0]) / Math.max(0.01, p1[0] - p0[0]);
+  const r = p0[1] + (p1[1] - p0[1]) * t;
+  const g = p0[2] + (p1[2] - p0[2]) * t;
+  const b = p0[3] + (p1[3] - p0[3]) * t;
+  const a = p0[4] + (p1[4] - p0[4]) * t;
+  return { r: Math.round(r), g: Math.round(g), b: Math.round(b), a };
+}
+
+function dibujarCielo(c, w, h, hora) {
+  // Gradiente vertical de cielo
+  const grad = c.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, colorCielo(hora));
+  grad.addColorStop(.65, colorCielo((hora + 1) % 24));
+  grad.addColorStop(1, "#070a10");
+  c.fillStyle = grad;
+  c.fillRect(0, 0, w, h);
+
+  // Estrellas (solo de noche)
+  if (hora >= 19 || hora < 7) {
+    const fade = hora >= 19 ? Math.min(1, (hora - 19) / 2.5)
+                 : Math.max(0, (7 - hora) / 2.5);
+    c.save();
+    for (const s of estrellasCielo) {
+      const par = .5 + .5 * Math.sin(performance.now() / 800 + s.parp);
+      c.globalAlpha = fade * s.f * par * .9;
+      c.fillStyle = "#ffffff";
+      c.fillRect(s.x * w, s.y * h, s.tam, s.tam);
+    }
+    c.restore();
+  }
+}
+
+function dibujarAstros(c, w, h, hora) {
+  // Sol: 6h-18h, Luna: 18h-6h
+  const esDia = hora >= 6 && hora < 18;
+  const t = esDia ? (hora - 6) / 12 : ((hora + 6) % 24) / 12;
+  const x = w * .12 + w * .76 * t;
+  const y = h * .15 + h * .35 * Math.pow(2*t - 1, 2);
+  c.save();
+  if (esDia) {
+    // Sol con halo
+    const halo = c.createRadialGradient(x, y, 4, x, y, 55);
+    halo.addColorStop(0, "rgba(255,240,180,.9)");
+    halo.addColorStop(.25, "rgba(255,210,90,.35)");
+    halo.addColorStop(1, "rgba(255,180,40,0)");
+    c.fillStyle = halo; c.beginPath(); c.arc(x, y, 55, 0, 6.284); c.fill();
+    c.fillStyle = "#fff4c8"; c.beginPath(); c.arc(x, y, 9, 0, 6.284); c.fill();
+  } else {
+    // Luna con crateres y halo
+    const halo = c.createRadialGradient(x, y, 4, x, y, 40);
+    halo.addColorStop(0, "rgba(220,230,255,.55)");
+    halo.addColorStop(.4, "rgba(180,195,230,.12)");
+    halo.addColorStop(1, "rgba(180,195,230,0)");
+    c.fillStyle = halo; c.beginPath(); c.arc(x, y, 40, 0, 6.284); c.fill();
+    c.fillStyle = "#e8ecf5"; c.beginPath(); c.arc(x, y, 8, 0, 6.284); c.fill();
+    c.fillStyle = "rgba(120,130,155,.35)";
+    c.beginPath(); c.arc(x - 2, y - 1.5, 2, 0, 6.284); c.fill();
+    c.beginPath(); c.arc(x + 2.5, y + 2, 1.5, 0, 6.284); c.fill();
+  }
+  c.restore();
+}
+
+function dibujarDiaNoche(c, w, h, hora) {
+  const amb = calcularAmbiente(hora);
+  if (amb.a < 0.01) return;
+  c.save();
+  c.globalAlpha = amb.a;
+  c.fillStyle = `rgb(${amb.r},${amb.g},${amb.b})`;
+  c.fillRect(0, 0, w, h);
+  c.restore();
+}
+
+function dibujarAntorchas(c, ox, oy, esc, ahora, hora) {
+  // Antorchas solo visibles desde las 18h hasta las 8h (noche)
+  if (hora >= 8 && hora < 18) return;
+  const intensidad = hora < 8 ? (8 - hora) / 8 : (hora - 18) / 6;
+  const ciudades = (snap && snap.lugares) || [];
+  c.save();
+  for (const l of ciudades) {
+    if (!l.ciudad) continue;
+    const cx = ox + l.x * TILE * esc;
+    const cy = oy + l.y * TILE * esc;
+    // Halo de antorcha dorada pulsante
+    const parpadeo = 0.55 + 0.30 * Math.sin(ahora / 190 + l.x * 2.1);
+    const radio = (14 + 6 * parpadeo) * esc * intensidad;
+    const grad = c.createRadialGradient(cx + TILE*esc/2, cy + TILE*esc/2, 0,
+                                         cx + TILE*esc/2, cy + TILE*esc/2, radio);
+    grad.addColorStop(0, `rgba(255,210,90,${0.35 * parpadeo * intensidad})`);
+    grad.addColorStop(0.5, `rgba(240,140,30,${0.15 * intensidad})`);
+    grad.addColorStop(1, 'rgba(200,80,10,0)');
+    c.fillStyle = grad;
+    c.beginPath();
+    c.arc(cx + TILE*esc/2, cy + TILE*esc/2, radio, 0, 6.284);
+    c.fill();
+  }
+  // Estrellas en la noche
+  if (intensidad > 0.3) {
+    c.globalAlpha = intensidad * 0.6;
+    c.fillStyle = '#ffffff';
+    const semEstrellas = 42;
+    for (let i = 0; i < 60; i++) {
+      const sx = ((i * 137.5 + semEstrellas) % 1000) / 1000 * (c.canvas.width / (window.devicePixelRatio || 1));
+      const sy = ((i * 97.3 + 13) % 1000) / 1000 * 60;   // solo en el cielo (arriba)
+      const parpadeoS = 0.6 + 0.4 * Math.sin(ahora / 600 + i * 1.7);
+      c.globalAlpha = intensidad * parpadeoS * 0.55;
+      c.fillRect(sx, sy, 1.2, 1.2);
+    }
+  }
+  c.restore();
+}
+
+/* ---------------- Envejecimiento de Edificios ---------------- */
+function dibujarPatina(c, ex, ey, esc, tickEdificio, tickActual) {
+  if (!tickEdificio) return;
+  const edad = Math.max(0, tickActual - tickEdificio);
+  const DAYS_PER_YEAR = 24;
+  const aniosEdificio = edad / DAYS_PER_YEAR;
+  if (aniosEdificio < 20) return;   // menos de 20 años: sin pátina
+
+  const px = ex * TILE * esc, py = ey * TILE * esc, s = TILE * esc;
+  const vetustez = Math.min(0.55, (aniosEdificio - 20) / 400);
+
+  c.save();
+  // Musgo/liquen verde en la base
+  c.globalAlpha = vetustez * 0.55;
+  c.fillStyle = '#5a7a3a';
+  c.fillRect(px, py + s * 0.75, s, s * 0.25);
+
+  // Desgaste grisáceo general
+  c.globalAlpha = vetustez * 0.35;
+  c.fillStyle = '#8a8c90';
+  c.fillRect(px, py, s, s);
+
+  // Grietas (edificios muy viejos)
+  if (aniosEdificio > 150) {
+    c.globalAlpha = 0.22;
+    c.strokeStyle = '#5a5a5a';
+    c.lineWidth = 0.8;
+    c.beginPath();
+    const seed = (ex * 137 + ey * 97) % 1000;
+    c.moveTo(px + (seed % s), py);
+    c.lineTo(px + ((seed + 30) % s), py + s * 0.6);
+    c.stroke();
+  }
+  // Nieve temporal en techos durante heladas
+  const clima = (snap && snap.clima) || 'despejado';
+  if (clima === 'helada') {
+    c.globalAlpha = 0.55;
+    c.fillStyle = '#e8f0ff';
+    c.beginPath();
+    c.moveTo(px, py + s * 0.25);
+    c.lineTo(px + s * 0.5, py);
+    c.lineTo(px + s, py + s * 0.25);
+    c.lineTo(px + s * 0.85, py + s * 0.35);
+    c.lineTo(px + s * 0.5, py + s * 0.15);
+    c.lineTo(px + s * 0.15, py + s * 0.35);
+    c.closePath();
+    c.fill();
+  }
+  c.restore();
+}
+
+/* ---------------- Ripples de Lluvia ---------------- */
+function actualizarRipples(c, ox, oy, esc, ahora, dt) {
+  const clima = (snap && snap.clima) || 'despejado';
+  if (clima === 'lluvia' || clima === 'tormenta') {
+    // Generar nuevos ripples en tierra firme
+    const cuantos = clima === 'tormenta' ? 3 : 1;
+    for (let k = 0; k < cuantos && ripples.length < MAX_RIPPLES; k++) {
+      const rx = Math.floor(Math.random() * (ancho || 64));
+      const ry = Math.floor(Math.random() * (alto || 40));
+      if (mapa && mapa[ry] && mapa[ry][rx] !== AGUA && mapa[ry][rx] !== MONTANA) {
+        ripples.push({ x: rx, y: ry, r: 0, max: 1.8 + Math.random() * 1.4, t: 0 });
+      }
+    }
+  }
+
+  c.save();
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const rp = ripples[i];
+    rp.t += dt;
+    rp.r = rp.t * rp.max * TILE * esc * 0.55;
+    const alpha = Math.max(0, 0.45 * (1 - rp.t / 0.8));
+    c.globalAlpha = alpha;
+    c.strokeStyle = 'rgba(180,215,245,0.8)';
+    c.lineWidth = 0.8;
+    c.beginPath();
+    c.arc(ox + rp.x * TILE * esc + TILE * esc / 2,
+          oy + rp.y * TILE * esc + TILE * esc / 2,
+          rp.r, 0, 6.284);
+    c.stroke();
+    if (rp.t > 0.8) ripples.splice(i, 1);
+  }
+  c.restore();
+}
+
+/* ---------------- Caravanas Comerciales ---------------- */
+function dibujarCaravanas(c, ox, oy, esc, ahora) {
+  const caravanas = (snap && snap.caravanas) || [];
+  if (!caravanas.length) return;
+  c.save();
+  for (const car of caravanas) {
+    // Cuerpo cinético suave para cada caravana
+    let b = cuerposCaravana.get(car.id);
+    if (!b) {
+      b = { x: car.x, y: car.y };
+      cuerposCaravana.set(car.id, b);
+    }
+    // Mover suavemente hacia la posición del servidor
+    const dx = car.x - b.x, dy = car.y - b.y;
+    const d = Math.sqrt(dx*dx + dy*dy);
+    const paso = Math.min(d, 0.15);   // max 0.15 tiles/frame
+    if (d > 0.01) { b.x += dx / d * paso; b.y += dy / d * paso; }
+
+    const px = ox + b.x * TILE * esc, py = oy + b.y * TILE * esc;
+    const s = TILE * esc;
+
+    // Cuerpo de la carreta (rectángulo pequeño marrón)
+    c.fillStyle = '#7a5230';
+    c.fillRect(px + s*0.2, py + s*0.4, s*0.6, s*0.35);
+    // Toldo de la carreta (arco)
+    c.fillStyle = '#c8a050';
+    c.beginPath();
+    c.arc(px + s*0.5, py + s*0.4, s*0.22, Math.PI, 0);
+    c.fill();
+    // Ruedas
+    c.fillStyle = '#4a3010';
+    c.beginPath(); c.arc(px + s*0.28, py + s*0.76, s*0.10, 0, 6.284); c.fill();
+    c.beginPath(); c.arc(px + s*0.72, py + s*0.76, s*0.10, 0, 6.284); c.fill();
+    // Polvo de camino
+    c.globalAlpha = 0.25 + 0.15 * Math.sin(ahora / 300 + car.id);
+    c.fillStyle = '#c8b08040';
+    c.beginPath();
+    c.arc(px + s*0.5, py + s*0.85, s*0.35, 0, 6.284);
+    c.fill();
+    c.globalAlpha = 1.0;
+  }
+  // Limpiar cuerpos de caravanas que ya no existen
+  const idsActivos = new Set(caravanas.map(c => c.id));
+  for (const id of cuerposCaravana.keys()) {
+    if (!idsActivos.has(id)) cuerposCaravana.delete(id);
+  }
+  c.restore();
+}
+
+function dibujarClima(c, w, h, ahora, dt) {
+
+  const clima = (snap && snap.clima) || "despejado";
+  const L = CLIMA_LOOK[clima] || CLIMA_LOOK.despejado;
+
+  if (L.nubes) {                                  // sombras de nubes sobre el mapa
+    c.save();
+    for (const n of nubes) {
+      n.x += n.v * dt * 60 * .02;
+      if (n.x > 1.3) n.x = -.3;
+      c.globalAlpha = L.nubes * .13;
+      c.fillStyle = "#0d1220";
+      const rx = n.r * w, ry = n.r * h * .55;
+      c.beginPath(); c.ellipse(n.x * w, n.y * h + Math.sin(ahora/4000 + n.f)*12,
+                               rx, ry, 0, 0, 6.284); c.fill();
+    }
+    c.restore();
+  }
+
+  if (L.tinte) { c.save(); c.fillStyle = L.tinte; c.fillRect(0,0,w,h); c.restore(); }
+
+  if (L.bruma) {                                  // niebla en bandas que respiran
+    c.save();
+    for (let i = 0; i < 5; i++) {
+      const y = (i / 5 + (ahora / 26000) % 1) % 1;
+      c.globalAlpha = .07 + .04 * Math.sin(ahora / 2200 + i);
+      c.fillStyle = "#dfe6f0";
+      c.fillRect(0, y * h, w, h * .16);
+    }
+    c.restore();
+  }
+
+  if (L.calor) {                                  // aire que tiembla
+    c.save();
+    c.globalAlpha = .05;
+    c.fillStyle = "#ffd9a0";
+    for (let i = 0; i < 14; i++) {
+      const y = (i / 14) * h + Math.sin(ahora / 500 + i) * 3;
+      c.fillRect(0, y, w, 2.5);
+    }
+    c.restore();
+  }
+
+  const n = L.particulas | 0;
+  if (n) {
+    c.save();
+    if (L.nieve) { c.fillStyle = "rgba(232,242,255,.85)"; }
+    else if (L.hoja) { c.fillStyle = "rgba(180,150,90,.55)"; }
+    else { c.strokeStyle = "rgba(170,205,240,.55)"; c.lineWidth = 1.2; }
+    for (let i = 0; i < n; i++) {
+      const g = gotas[i];
+      if (L.nieve) {
+        g.y += g.v * dt * .10;
+        g.x += Math.sin(ahora / 900 + i) * .0006;
+        if (g.y > 1) { g.y = -.02; g.x = Math.random(); }
+        c.fillRect(g.x * w, g.y * h, 2.2, 2.2);
+      } else if (L.hoja) {
+        g.x += g.v * dt * .13;
+        g.y += Math.sin(ahora / 700 + i) * .0008;
+        if (g.x > 1) { g.x = -.02; g.y = Math.random(); }
+        c.fillRect(g.x * w, g.y * h, 3, 2);
+      } else {
+        g.y += g.v * dt * (L.gota > 1.3 ? .9 : .6);
+        g.x += g.v * dt * .06;
+        if (g.y > 1) { g.y = -.03; g.x = Math.random(); }
+        const x = g.x * w, y = g.y * h, len = 9 * g.l * (L.gota || 1);
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x - 2.5, y + len); c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  if (L.rayo) {                                   // relampagos con destello
+    if (ahora > rayoHasta && Math.random() < .006) {
+      rayoHasta = ahora + 190; rayoX = Math.random();
+    }
+    if (ahora < rayoHasta) {
+      c.save();
+      c.globalAlpha = .28 * ((rayoHasta - ahora) / 190);
+      c.fillStyle = "#e8f0ff"; c.fillRect(0, 0, w, h);
+      c.strokeStyle = "#ffffff"; c.lineWidth = 2.2; c.globalAlpha = .8;
+      c.beginPath();
+      let x = rayoX * w, y = 0;
+      c.moveTo(x, y);
+      while (y < h * .55) { x += (Math.random() - .5) * 34; y += h * .09; c.lineTo(x, y); }
+      c.stroke();
+      c.restore();
+    }
+  }
+
+  // los fenomenos que invento el Hacedor siguen tiñendo el aire
+  for (const f of (snap && snap.fenomenos) || []) {
+    const col = COLOR_EFECTO[(f.efecto || {}).sobre] || "#9aa3b0";
+    c.save(); c.globalAlpha = .05 + .03 * Math.abs(Math.sin(ahora / 2600));
+    c.fillStyle = col; c.fillRect(0, 0, w, h); c.restore();
+  }
+  return clima;
+}
+
+function dibujarAmbiente(c, w, h, hora, dt) {
+  const esNoche = hora < 6 || hora >= 20;
+  renovarAmbiente(w, h, hora);
+  c.save();
+  for (const p of particulasAmbiente) {
+    p.x += p.vx + (esNoche ? 0 : Math.sin(performance.now()/1200 + p.fase) * .2);
+    p.y += p.vy + (esNoche ? Math.sin(performance.now()/900 + p.fase) * .15 : -.05);
+    if (p.x < 0) p.x = w; if (p.x > w) p.x = 0;
+    if (p.y < 0) p.y = h; if (p.y > h) p.y = 0;
+    const brillo = .5 + .5 * Math.sin(performance.now()/600 + p.fase);
+    if (esNoche) {
+      // luciérnagas
+      c.globalAlpha = brillo * .75;
+      c.fillStyle = "#c8ff6a";
+      c.fillRect(p.x, p.y, 2.2, 2.2);
+      c.globalAlpha = brillo * .18;
+      c.beginPath(); c.arc(p.x + 1, p.y + 1, 6, 0, 6.284); c.fill();
+    } else {
+      // polvo / motas de luz
+      c.globalAlpha = .25 + .2 * brillo;
+      c.fillStyle = "#fff8d0";
+      c.fillRect(p.x, p.y, 1.3, 1.3);
+    }
+  }
+  c.restore();
+}
+
+/* ---------------- bucle ---------------- */
+let ultimoCuadro = 0, _frameCount = 0;
+function render(ahora) {
+  _frameCount++;
+  const dt = Math.min(.05, (ahora - ultimoCuadro)/1000 || .016);
+  ultimoCuadro = ahora;
+  const w = lienzo.clientWidth, h = lienzo.clientHeight;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (lienzo.width !== w*dpr || lienzo.height !== h*dpr) { lienzo.width = w*dpr; lienzo.height = h*dpr; }
+  const c = ctx;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.imageSmoothingEnabled = false;
+  const hora = (snap && snap.hora_dia !== undefined) ? snap.hora_dia : horaDiaActual;
+  horaDiaActual = hora;
+  dibujarCielo(c, w, h, hora);
+  dibujarAstros(c, w, h, hora);
+  if (!fondo || !snap) {
+    c.fillStyle = "#e8b64c";
+    c.font = "14px monospace";
+    c.fillText("cargando... frame " + _frameCount, 20, 40);
+    requestAnimationFrame(render); return;
+  }
+
+  const topPad = 40, botPad = 34;
+  const esc = Math.max(1, Math.min((w - 16)/(ancho*TILE), (h - topPad - botPad)/(alto*TILE)));
+  const ox = (w - ancho*TILE*esc)/2, oy = topPad + ((h - topPad - botPad) - alto*TILE*esc)/2;
+
+  const fFondo = `${snap.version_mapa || 0}|${snap.era || ""}|${Math.floor((snap.indice_saber || 0) / 10)}|${(snap.lugares || []).length}|${(snap.edificios || []).length}|${(snap.caminos || []).length}|${(snap.calles || []).length}`;
+  if (!fondo || fFondo !== firmaFondoActual) {
+    firmaFondoActual = fFondo;
+    pintarFondo();
+  }
+
+  dibujarAgua(c, ox, oy, esc, ahora);
+  c.drawImage(fondo, ox, oy, ancho*TILE*esc, alto*TILE*esc);
+  dibujarHuellas(c, ox, oy, esc);
+  dibujarCharcos(c, ox, oy, esc, ahora);
+
+  // t = fraccion de tiempo transcurrida desde el ultimo snapshot (0 a 1)
+  const t = Math.min(1, (ahora - tSnap) / Math.max(500, msPorTick));
+
+  const seres = [];
+  for (const a of snap.agentes) {
+    const b = cuerpo("a" + a.i, a.x, a.y);
+    avanzarSer(b, a, dt);
+    marcarHuella(b.x, b.y);
+    seres.push({ y: b.y, dib: () => dibujarAgente(c, a, b, ox, oy, esc) });
+  }
+  for (const cr of snap.criaturas || []) {
+    const b = cuerpo("c" + cr.i, cr.x, cr.y);
+    avanzarCriatura(b, cr, dt);
+    seres.push({ y: b.y, dib: () => dibujarCriatura(c, cr, b, ox, oy, esc, ahora) });
+  }
+  if (!capaObras || escalaObras !== esc || firmaDe(snap.edificios) !== firmaObras) {
+    rehacerCapaObras(esc, ahora);         // solo cuando cambian las obras o el zoom
+  }
+  c.drawImage(capaObras, ox - 20, oy - 20);
+
+  seres.sort((p, q) => p.y - q.y);        // profundidad: lo de abajo tapa a lo de arriba
+  for (const s of seres) s.dib();
+
+  // detalles sobre obras vivas
+  for (const e of snap.edificios) {
+    const d = specObra(e.t);
+    if (!d.chimenea) continue;
+    const px = ox + e.x*TILE*esc, w = TILE*esc, base = oy + e.y*TILE*esc + w;
+    dibujarHumo(c, px + w - 4*esc, base - d.h*esc - 3*esc, esc, ahora);
+  }
+  if (snap.edificios_inventados) {
+    for (const [pos, d0] of Object.entries(snap.edificios_inventados)) {
+      const [ex, ey] = pos.split(",").map(Number);
+      const px0 = ox + ex*TILE*esc, w0 = TILE*esc, base0 = oy + ey*TILE*esc + w0;
+      const t0 = (ahora/1400) % 1;
+      c.save();
+      c.globalAlpha = .22 * (1 - t0);
+      c.fillStyle = "#c8cdd7";
+      c.beginPath();
+      c.arc(px0 + w0 - 4.8*esc + Math.sin(ahora/600)*3*esc,
+            base0 - d0.h*esc - (3 + t0*14)*esc, (1.8 + t0*3)*esc, 0, 6.284);
+      c.fill(); c.restore();
+    }
+  }
+  for (const e of snap.edificios) {
+    const d = specObra(e.t);
+    if (!d.sagrado && !d.invencion) continue;   // aura animada, va fuera de la capa
+    const px = ox + e.x*TILE*esc, w = TILE*esc, base = oy + e.y*TILE*esc + w;
+    c.save();
+    c.globalAlpha = .10 + .07*Math.abs(Math.sin(ahora/1100 + e.x));
+    c.fillStyle = d.invencion ? d.techo : "#e8b64c";
+    c.beginPath(); c.arc(px + w/2, base - d.h*esc*.7, 12*esc, 0, 6.284); c.fill();
+    c.restore();
+  }
+
+  // Pátina y envejecimiento de edificios
+  c.save();
+  c.translate(ox, oy);
+  for (const e of snap.edificios) {
+    if (e.t !== 'ruina') dibujarPatina(c, e.x, e.y, esc, e.k || 0, snap.tick || 0);
+  }
+  c.restore();
+
+  // Caravanas comerciales
+  dibujarCaravanas(c, ox, oy, esc, ahora);
+
+  dibujarCiudades(c, ox, oy, esc);
+  dibujarDestellos(c, ox, oy, esc, ahora);
+  dibujarPajaros(c, w, h, ahora);
+
+  // Ripples de lluvia (sobre el mapa, antes del overlay de clima)
+  actualizarRipples(c, ox, oy, esc, ahora, dt);
+
+  const clima = dibujarClima(c, w, h, ahora, dt);
+
+  // Overlay de Día/Noche (sobre el clima, da profundidad)
+  dibujarDiaNoche(c, w, h, horaDiaActual);
+
+  // Antorchas e iluminación nocturna de ciudades
+  dibujarAntorchas(c, ox, oy, esc, ahora, horaDiaActual);
+
+  // Partículas ambientales (luciérnagas de noche, polvo de día)
+  dibujarAmbiente(c, w, h, horaDiaActual, dt);
+
+  const ICONO_CLIMA = { despejado:"☀️", nublado:"☁️", lluvia:"🌧", tormenta:"⛈",
+                        niebla:"🌫", calor:"🔥", helada:"❄️", viento:"🍃" };
+  const relojEl = document.getElementById("reloj");
+  if (relojEl) {
+    const iconoHora = horaDiaActual >= 20 || horaDiaActual < 6 ? "🌙" : horaDiaActual < 8 ? "🌅" : horaDiaActual >= 18 ? "🌇" : "";
+    relojEl.textContent = `${ICONO_CLIMA[clima] || "☀️"} ${clima} ${iconoHora} · año ${snap.anio} · día ${snap.tick}`;
+  }
+
+  requestAnimationFrame(render);
+}
+
+/* ---------------- HUD y noticias ---------------- */
+function pintarHud(s) {
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set("era", s.era);
+  set("anio", "Año " + s.anio);
+  set("s-pob", s.poblacion + (s.techo_poblacion ? "/" + s.techo_poblacion : ""));
+  set("s-fe", Math.round(s.devocion || 0) + "%");
+  set("s-fel", Math.round(s.felicidad || 0) + "%");
+  set("s-con", Math.round(s.indice_saber || 0) + "/100");
+  set("s-edi", s.edificios.filter(e => e.t !== "ruina").length + (s.techo_obras ? "/" + s.techo_obras : ""));
+  set("s-ciu", (s.lugares || []).filter(l => l.ciudad).length);
+  set("s-gue", s.guerras || 0);
+  set("s-com", Math.round(s.racion || 0) + "%");
+
+  const haciendo = {};
+  for (const a of s.agentes) if (a.a) haciendo[a.a] = (haciendo[a.a] || 0) + 1;
+  const filas = Object.entries(haciendo).sort((x, y) => y[1] - x[1]).slice(0, 8);
+  const haciendoCont = document.getElementById("haciendo");
+  if (haciendoCont) haciendoCont.style.display = filas.length ? "block" : "none";
+  const haciendoLista = document.getElementById("haciendo-lista");
+  if (haciendoLista) {
+    haciendoLista.innerHTML = filas.map(([k, n]) =>
+      `<div><i style="background:${(ACCION[k] || {}).c || "#79839a"}"></i>${k} ×${n}</div>`
+    ).join("");
+  }
+
+  const especies = Object.entries(s.especies || {});
+  const fen = (s.fenomenos || []).map(f => [f.nombre, { efecto: f.efecto, fen: true }]);
+  const vidaCont = document.getElementById("vida");
+  if (vidaCont) vidaCont.style.display = (especies.length || fen.length) ? "block" : "none";
+  const vidaLista = document.getElementById("vida-lista");
+  if (vidaLista) {
+    vidaLista.innerHTML = [...especies, ...fen].slice(-8).map(([n, sp]) => {
+      const col = COLOR_EFECTO[(sp.efecto || {}).sobre] || "#9aa3b0";
+      const vivas = (s.criaturas || []).filter(c => c.e === n).length;
+      return `<div><i style="background:${col}"></i>${n}${vivas ? " ×" + vivas : sp.fen ? " (fen.)" : ""}</div>`;
+    }).join("");
+  }
+
+  // Widget del oraculo cuantico
+  const pred = s.predicciones || {};
+  const tienePred = Object.keys(pred).length > 0;
+  const quantumCont = document.getElementById("quantum");
+  if (quantumCont) quantumCont.style.display = tienePred ? "block" : "none";
+  const quantumLista = document.getElementById("quantum-lista");
+  if (quantumLista && tienePred) {
+    const barras = ["extincion", "colapso", "estancamiento", "crecimiento", "edad_dorada"];
+    const nombres = {"extincion":"Extinción","colapso":"Colapso","estancamiento":"Estanc.","crecimiento":"Crecim.","edad_dorada":"Edad Dorada"};
+    const causa = s.causa_probable ? `causa probable: ${s.causa_probable}` : "";
+    quantumLista.innerHTML = barras.map(k => {
+      const v = Math.round((pred[k] || 0) * 100);
+      const col = k === "extincion" ? "#c44" : k === "colapso" ? "#a62" : k === "estancamiento" ? "#889" : k === "crecimiento" ? "#6a6" : "#ea4";
+      return `<div style="display:flex;align-items:center;gap:6px;font-size:10px"><span style="width:70px">${nombres[k]}</span><div style="flex:1;background:#222;height:6px;border-radius:3px"><div style="width:${v}%;background:${col};height:100%;border-radius:3px"></div></div><span style="width:28px;text-align:right">${v}%</span></div>`;
+    }).join("") + (causa ? `<div style="margin-top:6px;font-size:9px;color:var(--dim)">${causa}</div>` : "");
+  }
+}
+
+function pintarNoticias(noticias, resumen) {
+  document.getElementById("resumen").textContent = resumen;
+  const cont = document.getElementById("noticias");
+  for (const n of noticias.slice().reverse()) {
+    if (n.id <= ultimaNoticia) continue;
+    ultimaNoticia = Math.max(ultimaNoticia, n.id);
+    const div = document.createElement("div");
+    div.className = "noticia t-" + n.tipo.replace(":", "-");
+    div.innerHTML = '<div class="meta">AÑO ' + n.anio + ' · ' + n.era.toUpperCase() +
+                    '</div><div class="titular"></div><div class="cuerpo"></div>';
+    div.querySelector(".titular").textContent = n.titular || n.texto;
+    div.querySelector(".cuerpo").textContent = n.titular ? n.texto : "";
+    cont.prepend(div);
+  }
+  while (cont.children.length > 60) cont.removeChild(cont.lastChild);
+}
+
+async function cambiarRitmo(preset) {
+  try {
+    const res = await (await fetch("/api/ritmo?preset=" + preset)).json();
+    if (res.tick_segundos !== undefined) {
+      msPorTick = res.tick_segundos > 0 ? res.tick_segundos * 1000 : 99999999;
+    }
+    actualizarBotonesRitmo(preset);
+  } catch (e) { /* error de red */ }
+}
+
+function actualizarBotonesRitmo(preset) {
+  try {
+    const ids = ["congelado", "normal", "rapido", "turbo"];
+    for (const k of ids) {
+      const btn = document.getElementById("btn-" + k);
+      if (btn && btn.classList) {
+        if (k === preset) btn.classList.add("activo");
+        else btn.classList.remove("activo");
+      }
+    }
+  } catch (e) { /* noop */ }
+}
+
+async function cargarNoticias() {
+  try {
+    const d = await (await fetch("/api/news?limite=40")).json();
+    pintarNoticias(d.noticias, d.resumen);
+  } catch (e) { /* el mundo sigue aunque falle el panel */ }
+}
+
+let es = null;
+let ultimoSnapshotRecibido = 0;
+
+function procesarNuevoSnapshot(nuevoSnap) {
+  if (!nuevoSnap) return;
+  ultimoSnapshotRecibido = performance.now();
+  actualizarDestinos(nuevoSnap.agentes, nuevoSnap.criaturas);
+  snap = nuevoSnap;
+  tSnap = performance.now();
+  pintarHud(snap);
+  registrarCambios(snap.cambios);
+  const vivos = new Set([...snap.agentes.map(a => "a" + a.i),
+                         ...(snap.criaturas || []).map(c => "c" + c.i)]);
+  for (const k of [...cuerpos.keys()]) if (!vivos.has(k)) cuerpos.delete(k);
+  if ((snap.version_mapa || 0) !== versionMapa) {
+    versionMapa = snap.version_mapa || 0;
+    fetch("/api/state").then(r => r.json()).then(d => { mapa = d.mapa; pintarFondo(); }).catch(() => {});
+  }
+}
+
+function conectarStream() {
+  try {
+    if (es) { try { es.close(); } catch(e){} }
+    es = new EventSource("/stream");
+    const estado = document.getElementById("estado");
+    es.onopen = () => { if (estado) { estado.className = "vivo"; estado.textContent = "el mundo late"; } };
+    es.onerror = () => {
+      if (estado) { estado.className = "muerto"; estado.textContent = "reconectando"; }
+      try { es.close(); } catch(e){}
+      setTimeout(conectarStream, 2000);
+    };
+    es.onmessage = async (ev) => {
+      try {
+        _sseCount++;
+        const nuevoSnap = JSON.parse(ev.data);
+        procesarNuevoSnapshot(nuevoSnap);
+      } catch (e_msg) {
+        console.error("Error al procesar mensaje SSE:", e_msg);
+      }
+    };
+  } catch (e_conn) {
+    setTimeout(conectarStream, 2000);
+  }
+}
+
+// Fallback de polling automático: garantiza 100% de actualización aunque el SSE falle o se bufferee
+async function verificarActualizaciones() {
+  const tiempoSinDatos = performance.now() - ultimoSnapshotRecibido;
+  if (tiempoSinDatos > 500) {
+    try {
+      const d = await (await fetch("/api/state")).json();
+      if (d && d.snapshot) {
+        if (!snap || d.snapshot.tick !== snap.tick) {
+          procesarNuevoSnapshot(d.snapshot);
+        }
+      }
+    } catch (e) {}
+  }
+}
+
+async function arrancar() {
+  try {
+    const res = await fetch("/api/state");
+    const d = await res.json();
+    if (d) {
+      if (d.mapa) { mapa = d.mapa; ancho = d.ancho; alto = d.alto; }
+      if (d.tick_segundos !== undefined) {
+        msPorTick = d.tick_segundos > 0 ? d.tick_segundos * 1000 : 99999999;
+        const p = d.tick_segundos === 0 ? "congelado" : d.tick_segundos <= 2 ? "turbo" : d.tick_segundos <= 9 ? "rapido" : "normal";
+        actualizarBotonesRitmo(p);
+      }
+      const lemaEl = document.getElementById("lema");
+      if (lemaEl && d.dios) {
+        lemaEl.textContent = "bajo el dios " + d.dios + " y la ley de " + d.soberana;
+      }
+      if (d.snapshot) {
+        for (const a of (d.snapshot.agentes || [])) {
+          cuerpo("a" + a.i, a.x, a.y);
+        }
+        for (const cr of (d.snapshot.criaturas || [])) {
+          cuerpo("c" + cr.i, cr.x, cr.y);
+        }
+        procesarNuevoSnapshot(d.snapshot);
+      }
+      if (mapa) pintarFondo();
+    }
+  } catch (e) {
+    console.error("Error al cargar estado inicial:", e);
+  }
+
+  // Iniciar renderizador, conexión de stream y polling de seguridad
+  requestAnimationFrame(render);
+  conectarStream();
+  setInterval(verificarActualizaciones, 400);
+
+  await cargarNoticias();
+  setInterval(cargarNoticias, 30000);
+}
+
+/* ---------------- Tooltip de inspección ---------------- */
+function tileBajoMouse(clientX, clientY) {
+  const rect = lienzo.getBoundingClientRect();
+  const mx = (clientX - rect.left) * (lienzo.width / rect.width / (window.devicePixelRatio||1));
+  const my = (clientY - rect.top) * (lienzo.height / rect.height / (window.devicePixelRatio||1));
+  const topPad = 40, botPad = 34;
+  const esc = Math.max(1, Math.min((rect.width - 16)/(ancho*TILE), (rect.height - topPad - botPad)/(alto*TILE)));
+  const ox = (rect.width - ancho*TILE*esc)/2, oy = topPad + ((rect.height - topPad - botPad) - alto*TILE*esc)/2;
+  const tx = Math.floor((mx - ox) / (TILE*esc));
+  const ty = Math.floor((my - oy) / (TILE*esc));
+  return { tx, ty, valido: tx >= 0 && ty >= 0 && tx < ancho && ty < alto };
+}
+
+function entidadBajoMouse(tx, ty) {
+  if (!snap) return null;
+  // Edificio
+  for (const e of snap.edificios || []) {
+    if (e.x === tx && e.y === ty) {
+      const d = specObra(e.t);
+      const edad = Math.max(0, (snap.tick - (e.k||0)) / 24);
+      return { tipo: "Edificio", nombre: e.t, sub: `edad: ${Math.floor(edad)} años`, color: d.techo || "#e8b64c" };
+    }
+  }
+  // Agente
+  for (const a of snap.agentes || []) {
+    if (Math.floor(a.x) === tx && Math.floor(a.y) === ty) {
+      return { tipo: "Habitante", nombre: a.n || `habitante #${a.i}`, sub: `${a.o || "sin oficio"}${a.a ? " · " + a.a : ""}${a.j ? " · líder" : ""}${a.l ? " · elegido" : ""}`, color: (OFICIO[a.o] || {}).c || "#c9ced8" };
+    }
+  }
+  // Criatura
+  for (const cr of snap.criaturas || []) {
+    if (Math.floor(cr.x) === tx && Math.floor(cr.y) === ty) {
+      const spec = (snap.especies && snap.especies[cr.e]) || {};
+      return { tipo: "Criatura", nombre: cr.e, sub: `conducta: ${spec.conducta || "terrestre"}`, color: (COLOR_EFECTO[(spec.efecto||{}).sobre]) || "#a0a8b4" };
+    }
+  }
+  // Ciudad / lugar
+  for (const l of snap.lugares || []) {
+    if (l.x === tx && l.y === ty) {
+      return { tipo: l.ciudad ? "Ciudad" : "Asentamiento", nombre: l.n || "sin nombre", sub: `obras: ${l.obras || 0}`, color: "#e8b64c" };
+    }
+  }
+  // Terreno
+  if (mapa && mapa[ty] && mapa[ty][tx] !== undefined) {
+    const nombres = ["agua", "arena", "pasto", "bosque", "piedra", "montaña"];
+    return { tipo: "Terreno", nombre: nombres[mapa[ty][tx]], sub: `x:${tx} y:${ty}`, color: "#79839a" };
+  }
+  return null;
+}
+
+function actualizarTooltip(e) {
+  if (!snap) { tooltipEl.style.opacity = 0; return; }
+  const t = tileBajoMouse(e.clientX, e.clientY);
+  if (!t.valido) { tooltipEl.style.opacity = 0; tooltipData = null; return; }
+  const ent = entidadBajoMouse(t.tx, t.ty);
+  if (!ent) { tooltipEl.style.opacity = 0; tooltipData = null; return; }
+  if (tooltipData && tooltipData.tx === t.tx && tooltipData.ty === t.ty) return;
+  tooltipData = { ...ent, tx: t.tx, ty: t.ty };
+  tooltipEl.innerHTML = `<div class="tt-titulo" style="color:${ent.color}">${ent.tipo}: ${ent.nombre}</div><div class="tt-dato">${ent.sub}</div>`;
+  tooltipEl.style.left = Math.min(e.clientX + 14, window.innerWidth - 230) + "px";
+  tooltipEl.style.top = Math.min(e.clientY + 14, window.innerHeight - 80) + "px";
+  tooltipEl.style.opacity = 1;
+}
+
+lienzo.addEventListener("mousemove", actualizarTooltip);
+lienzo.addEventListener("mouseleave", () => { tooltipEl.style.opacity = 0; tooltipData = null; });
+
+arrancar();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+*.db
+*.db-wal
+*.db-shm
+historia.csv
+backups/
+__pycache__/
+.pytest_cache/
+*.pyc

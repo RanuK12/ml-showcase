@@ -1,0 +1,1409 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>Mundo Ranuk v4.2 — Simulación Viva No-Determinista</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #070b13;
+    --panel: #0c1220;
+    --card: rgba(255, 255, 255, 0.035);
+    --card-hover: rgba(232, 184, 86, 0.07);
+    --borde: rgba(148, 163, 184, 0.14);
+    --borde-oro: rgba(232, 184, 86, 0.34);
+    --txt: #eef2f9;
+    --dim: #8b98b2;
+    --oro: #e8b856;
+    --verde: #3dd9a8;
+    --rojo: #f05e68;
+    --violeta: #9b7dff;
+    --rosa: #ff7eb6;
+    --celeste: #64c8f0;
+    --glass: rgba(9, 14, 24, 0.84);
+    --font-display: "Space Grotesk", system-ui, sans-serif;
+    --font-body: "Inter", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--txt); font: 12.5px/1.45 var(--font-body); overflow: hidden; }
+  body { display: grid; grid-template-columns: 1fr 406px; }
+
+  /* Escena principal (unificada 2D Vector + 3D WebGL) */
+  #escena { position: relative; width: 100%; height: 100%; overflow: hidden; background: #061524; user-select: none; }
+  #lienzo { display: block; width: 100%; height: 100%; cursor: grab; position: relative; z-index: 1; }
+  #escena-3d { position: absolute; inset: 0; z-index: 2; display: none; overflow: hidden; }
+  #etiquetas-ciudades-3d { position: absolute; inset: 0; pointer-events: none; z-index: 12; overflow: hidden; }
+  .etiqueta-ciudad {
+    position: absolute; transform: translate(-50%, -100%);
+    background: rgba(8, 12, 20, 0.88); border: 1.5px solid rgba(232, 182, 76, 0.55);
+    border-radius: 8px; padding: 3px 9px; text-align: center;
+    backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0,0,0,0.55);
+    font-size: 10px; font-family: var(--font-display); white-space: nowrap;
+  }
+  .etiqueta-ciudad .nombre-ciu { font-weight: 700; font-size: 11px; color: #eef2f9; }
+  .etiqueta-ciudad.metropoli .nombre-ciu { color: var(--oro); }
+  .etiqueta-ciudad .sub-ciu { color: var(--dim); font-size: 8.5px; }
+
+  /* Top Glass HUD */
+  #hud {
+    position: absolute; top: 10px; left: 12px; right: 12px; z-index: 30;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 14px; border-radius: 14px;
+    background: var(--glass); border: 1px solid var(--borde-oro);
+    backdrop-filter: blur(14px) saturate(1.25);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.42);
+  }
+  .era-block { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-dot {
+    width: 10px; height: 10px; border-radius: 50%; background: var(--oro);
+    box-shadow: 0 0 12px var(--oro); flex-shrink: 0;
+  }
+  #era {
+    font: 700 12.5px/1.1 var(--font-display); color: var(--oro);
+    letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap;
+    max-width: 190px; overflow: hidden; text-overflow: ellipsis;
+  }
+  #anio { font: 600 10.5px var(--font-mono); color: var(--dim); white-space: nowrap; }
+
+  #hud-stats { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  #hud-stats::-webkit-scrollbar { display: none; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+    padding: 3px 7px; border-radius: 999px; font-size: 10.5px; color: var(--dim);
+    background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.06);
+  }
+  .pill b { font: 700 10.5px var(--font-mono); color: var(--txt); }
+  .pill.oro b { color: var(--oro); }
+  .pill.verde b { color: var(--verde); }
+  .pill.violeta b { color: var(--violeta); }
+  .pill.celeste b { color: var(--celeste); }
+
+  .hud-links { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .nav-chip {
+    text-decoration: none; color: var(--dim); font: 600 11px var(--font-display);
+    padding: 5px 10px; border-radius: 999px; border: 1px solid var(--borde);
+    background: rgba(255,255,255,0.04); transition: all 0.15s; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .nav-chip:hover { color: var(--txt); border-color: var(--borde-oro); background: rgba(232,184,86,0.12); }
+  .nav-chip.activo { color: #161006; background: var(--oro); border-color: var(--oro); font-weight: 700; }
+
+  /* Flash banner superior de eventos importantes */
+  #flash-banner {
+    position: absolute; top: 64px; left: 50%; transform: translateX(-50%) translateY(-10px);
+    z-index: 42; pointer-events: none; max-width: min(560px, 86%); opacity: 0;
+    transition: opacity 0.25s ease, transform 0.3s cubic-bezier(.22,1,.36,1);
+  }
+  #flash-banner.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #flash-card {
+    display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 13px;
+    background: rgba(11, 16, 28, 0.94); border: 1.5px solid var(--oro);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.55); backdrop-filter: blur(12px);
+  }
+  #flash-title { font: 700 13px var(--font-display); color: #fff; }
+  #flash-sub { font-size: 11px; color: var(--dim); margin-top: 1px; }
+
+  /* Menú contextual clic derecho sobre el mapa */
+  #ctx-menu {
+    position: absolute; z-index: 60; display: none; min-width: 224px;
+    background: rgba(9, 14, 24, 0.96); border: 1px solid var(--borde-oro); border-radius: 12px;
+    padding: 6px; backdrop-filter: blur(14px);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.62);
+  }
+  #ctx-menu.abierto { display: block; }
+  .ctx-head {
+    padding: 5px 9px 7px; border-bottom: 1px solid var(--borde); margin-bottom: 4px;
+    font: 600 10.5px var(--font-mono); color: var(--oro);
+  }
+  .ctx-item {
+    width: 100%; text-align: left; background: transparent; border: none; color: var(--txt);
+    padding: 7px 10px; border-radius: 8px; cursor: pointer; font: 600 11.5px var(--font-display);
+    display: flex; align-items: center; gap: 8px; transition: background 0.12s;
+  }
+  .ctx-item:hover { background: rgba(232, 184, 86, 0.14); color: #fff; }
+  .ctx-item.ia { color: #b9e8ff; }
+  .ctx-item.ia:hover { background: rgba(100, 200, 240, 0.18); }
+
+  /* Toast de retroalimentación rápida (IA / acciones) */
+  #toast {
+    position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%) translateY(8px);
+    z-index: 50; pointer-events: none; opacity: 0; transition: opacity 0.2s, transform 0.2s;
+    background: rgba(9, 15, 28, 0.94); border: 1px solid var(--celeste); border-radius: 999px;
+    padding: 6px 14px; font: 600 11.5px var(--font-display); color: #d8f4ff;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  }
+  #toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Barra inferior flotante */
+  #barra-inferior {
+    position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 30;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none;
+  }
+  #barra-inferior > * { pointer-events: auto; }
+  .ctrl-row { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .ctrl-row::-webkit-scrollbar { display: none; }
+  .ctrl-group {
+    display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px;
+    border-radius: 999px; background: var(--glass); border: 1px solid var(--borde);
+    backdrop-filter: blur(10px); flex-shrink: 0;
+  }
+  .btn {
+    background: transparent; border: 1px solid transparent; color: var(--dim);
+    font: 600 10.5px var(--font-display); padding: 4px 8px; border-radius: 999px;
+    cursor: pointer; transition: all 0.14s; white-space: nowrap;
+  }
+  .btn:hover { color: var(--txt); background: rgba(255,255,255,0.08); }
+  .btn.activo { color: #161006; background: var(--oro); font-weight: 700; }
+  .btn.violeta { color: #e2d9ff; border-color: rgba(155,125,255,0.35); background: rgba(155,125,255,0.12); }
+  .btn.violeta:hover { background: rgba(155,125,255,0.26); color: #fff; }
+  .btn.rosa { color: #ffd4e7; border-color: rgba(255,126,182,0.35); background: rgba(255,126,182,0.12); }
+  .btn.rosa:hover { background: rgba(255,126,182,0.26); color: #fff; }
+  .btn.celeste { color: #c7f0ff; border-color: rgba(100,200,240,0.4); background: rgba(100,200,240,0.14); }
+  .btn.celeste:hover { background: rgba(100,200,240,0.28); color: #fff; }
+
+  #estado-conn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--borde); font: 600 10.5px var(--font-mono); color: var(--dim);
+    flex-shrink: 0;
+  }
+  #estado-conn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rojo); }
+  #estado-conn.vivo .dot { background: var(--verde); box-shadow: 0 0 8px var(--verde); }
+  #reloj {
+    padding: 5px 11px; border-radius: 999px; background: var(--glass);
+    border: 1px solid var(--borde); font: 500 10.5px var(--font-mono); color: var(--dim);
+    white-space: nowrap; flex-shrink: 0;
+  }
+
+  /* Tooltip flotante */
+  #tooltip {
+    position: absolute; pointer-events: none; z-index: 48; opacity: 0; transition: opacity 0.12s;
+    background: rgba(9, 13, 22, 0.94); border: 1px solid var(--borde-oro); border-radius: 10px;
+    padding: 8px 11px; max-width: 255px; backdrop-filter: blur(10px);
+    box-shadow: 0 10px 26px rgba(0,0,0,0.55);
+  }
+  .tt-titulo { font: 700 12px var(--font-display); color: var(--oro); margin-bottom: 2px; }
+  .tt-dato { font-size: 11px; color: var(--dim); }
+
+  /* Drawer Inspector de entidad */
+  #inspector {
+    position: absolute; left: 12px; top: 66px; z-index: 38; width: 300px; max-height: calc(100% - 134px);
+    overflow-y: auto; border-radius: 14px; padding: 13px 14px;
+    background: rgba(10, 15, 26, 0.96); border: 1px solid var(--borde-oro);
+    backdrop-filter: blur(14px); box-shadow: 0 14px 36px rgba(0,0,0,0.6); display: none;
+  }
+  #inspector.abierto { display: block; }
+  .insp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; }
+  .insp-close { background: none; border: none; color: var(--dim); font-size: 16px; cursor: pointer; }
+  .insp-close:hover { color: #fff; }
+  .insp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+  .insp-metric { background: rgba(255,255,255,0.04); padding: 6px 8px; border-radius: 8px; font-size: 11px; }
+  .insp-metric span { display: block; font-size: 9.5px; color: var(--dim); text-transform: uppercase; }
+  .insp-metric b { font: 700 12px var(--font-mono); color: var(--txt); }
+  .mem-item { font-size: 11px; color: var(--dim); padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+
+  /* Aside Panel Derecho */
+  aside {
+    background: linear-gradient(180deg, #0f1626 0%, var(--panel) 35%);
+    border-left: 1px solid var(--borde); display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+  }
+  aside header {
+    padding: 13px 16px 10px; border-bottom: 1px solid var(--borde);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  aside h1 {
+    margin: 0; font: 700 15px/1.1 var(--font-display); color: var(--oro);
+    letter-spacing: 0.04em; text-transform: uppercase;
+  }
+  aside .lema { font-size: 10.5px; color: var(--dim); margin-top: 3px; }
+  .chaos-mini { display: flex; align-items: center; gap: 6px; }
+  .chaos-mini-txt { text-align: right; font: 600 10px var(--font-mono); color: var(--dim); }
+  .chaos-mini-txt b { display: block; font-size: 13px; color: var(--violeta); }
+
+  /* Tabs */
+  .tabs {
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px;
+    padding: 6px 8px 0; border-bottom: 1px solid var(--borde); flex-shrink: 0;
+  }
+  .tab-btn {
+    background: transparent; border: none; border-bottom: 2px solid transparent;
+    color: var(--dim); font: 600 10px/1.2 var(--font-display); padding: 8px 2px;
+    cursor: pointer; letter-spacing: 0.02em; text-transform: uppercase; transition: all 0.15s;
+  }
+  .tab-btn:hover { color: var(--txt); }
+  .tab-btn.activo { color: var(--oro); border-bottom-color: var(--oro); background: rgba(232,184,86,0.06); }
+  .tab-panel { display: none; flex: 1; overflow-y: auto; flex-direction: column; padding: 10px 12px 18px; gap: 10px; }
+  .tab-panel.activo { display: flex; }
+
+  /* Cards y Widgets */
+  .sec-title {
+    display: flex; align-items: center; justify-content: space-between;
+    font: 700 10.5px var(--font-display); letter-spacing: 0.09em; text-transform: uppercase;
+    color: var(--oro); margin: 2px 0 4px;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--borde); border-radius: 11px;
+    padding: 10px 12px; transition: border-color 0.15s, background 0.15s;
+  }
+  .card:hover { border-color: rgba(232,184,86,0.28); background: var(--card-hover); }
+  .ai-card {
+    background: linear-gradient(135deg, rgba(100,200,240,0.12), rgba(155,125,255,0.08));
+    border: 1px solid rgba(100,200,240,0.36); border-radius: 12px; padding: 11px 12px;
+  }
+
+  /* Crónica */
+  .filter-bar { display: flex; gap: 4px; flex-wrap: wrap; }
+  .f-chip {
+    border: 1px solid var(--borde); background: transparent; color: var(--dim);
+    border-radius: 999px; padding: 3px 9px; font: 600 10px var(--font-display); cursor: pointer;
+  }
+  .f-chip.activo { background: rgba(232,184,86,0.16); color: var(--oro); border-color: var(--borde-oro); }
+
+  .news-item {
+    background: var(--card); border: 1px solid var(--borde); border-radius: 11px;
+    padding: 9px 11px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .news-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .news-meta { display: flex; align-items: center; gap: 6px; font: 600 10px var(--font-mono); color: var(--dim); }
+  .badge {
+    display: inline-flex; align-items: center; padding: 1.5px 6px; border-radius: 999px;
+    font: 600 9.5px var(--font-mono); letter-spacing: 0.02em;
+  }
+  .badge-absurda { background: rgba(255,126,182,0.18); color: #ff9ec8; }
+  .badge-cosmica { background: rgba(123,158,255,0.20); color: #a7c0ff; }
+  .badge-extranha { background: rgba(155,125,255,0.20); color: #c4b0ff; }
+  .badge-logica { background: rgba(61,217,168,0.15); color: #7ce8c4; }
+  .badge-ia { background: rgba(100,200,240,0.20); color: #9fe7ff; }
+  .news-title { font: 700 12.5px/1.25 var(--font-display); color: var(--txt); }
+  .news-body { font-size: 11.5px; color: #b7c2d6; line-height: 1.45; }
+  .news-actions { display: flex; gap: 6px; margin-top: 3px; }
+  .mini-btn {
+    background: rgba(255,255,255,0.05); border: 1px solid var(--borde); color: var(--dim);
+    border-radius: 7px; padding: 2px 7px; font-size: 10px; cursor: pointer; font-family: var(--font-display);
+  }
+  .mini-btn:hover { color: #fff; border-color: var(--borde-oro); }
+
+  /* Arcos & Blueprints */
+  .prog-bar { height: 5px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden; margin: 6px 0; }
+  .prog-fill { height: 100%; border-radius: 999px; transition: width 0.3s; }
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .action-btn {
+    border: 1px solid var(--borde); background: rgba(255,255,255,0.04); color: var(--txt);
+    border-radius: 9px; padding: 7px 9px; font: 600 11px var(--font-display); cursor: pointer;
+    transition: all 0.15s; text-align: center;
+  }
+  .action-btn:hover { border-color: var(--oro); background: rgba(232,184,86,0.12); transform: translateY(-1px); }
+  .action-btn.ia { border-color: rgba(100,200,240,0.45); background: rgba(100,200,240,0.12); color: #d6f5ff; }
+  .action-btn.ia:hover { background: rgba(100,200,240,0.24); border-color: var(--celeste); }
+
+  /* Telegram Panel */
+  .tg-status-card {
+    background: linear-gradient(135deg, rgba(42,171,238,0.14), rgba(15,22,38,0.85));
+    border: 1px solid rgba(42,171,238,0.38); border-radius: 12px; padding: 11px 12px;
+  }
+  .tg-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; font-size: 11.5px; }
+  .tg-bubble {
+    background: rgba(23, 33, 52, 0.9); border: 1px solid rgba(42,171,238,0.24);
+    border-left: 3px solid #2aabee; border-radius: 10px; padding: 8px 10px;
+  }
+  .tg-bubble.enviado, .tg-bubble.simulado { border-left-color: var(--verde); }
+  .tg-bubble.error { border-left-color: var(--rojo); }
+  .tg-bubble.pausado, .tg-bubble.omitido_filtro, .tg-bubble.omitido_cooldown { border-left-color: var(--dim); opacity: 0.78; }
+  .switch { position: relative; display: inline-block; width: 38px; height: 20px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer; inset: 0; background: #263147; border-radius: 999px; transition: 0.2s;
+  }
+  .slider:before {
+    content: ""; position: absolute; height: 14px; width: 14px; left: 3px; bottom: 3px;
+    background: #fff; border-radius: 50%; transition: 0.2s;
+  }
+  input:checked + .slider { background: #2aabee; }
+  input:checked + .slider:before { transform: translateX(18px); }
+
+  .cat-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .cat-chip {
+    font-size: 10px; padding: 3px 7px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--borde); color: var(--dim); background: transparent;
+  }
+  .cat-chip.on { border-color: #2aabee; color: #9ee0ff; background: rgba(42,171,238,0.16); }
+
+  /* Mundo */
+  .res-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .res-box { background: rgba(255,255,255,0.04); border: 1px solid var(--borde); border-radius: 9px; padding: 6px 8px; }
+  .res-box span { display: block; font-size: 9.5px; color: var(--dim); text-transform: uppercase; }
+  .res-box b { font: 700 13px var(--font-mono); color: var(--txt); }
+  .entity-row { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .entity-info { min-width: 0; flex: 1; }
+  .entity-name { font: 700 12px var(--font-display); color: var(--txt); }
+  .entity-sub { font-size: 10.5px; color: var(--dim); }
+
+  /* Capas */
+  .layer-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 10px; background: var(--card); border: 1px solid var(--borde); border-radius: 9px;
+  }
+  select.ui-sel {
+    background: #0c1424; color: #fff; border: 1px solid var(--borde); border-radius: 7px;
+    padding: 4px 8px; font-size: 11px; font-family: var(--font-body);
+  }
+  input[type=range] { width: 100%; accent-color: var(--oro); cursor: pointer; }
+
+  aside footer {
+    padding: 7px 14px; border-top: 1px solid var(--borde); font-size: 10px; color: var(--dim);
+    display: flex; justify-content: space-between; flex-shrink: 0;
+  }
+  @media (max-width: 960px) { body { grid-template-columns: 1fr; } aside { display: none; } }
+</style>
+</head>
+<body>
+
+<div id="escena">
+  <canvas id="lienzo"></canvas>
+  <div id="escena-3d"><div id="etiquetas-ciudades-3d"></div></div>
+  <div id="tooltip"></div>
+  <div id="inspector"></div>
+  <div id="toast"></div>
+
+  <!-- Menú Contextual Clic Derecho -->
+  <div id="ctx-menu">
+    <div class="ctx-head" id="ctx-head">Mapa (0, 0)</div>
+    <button class="ctx-item" onclick="ctxAccion('zoom')">📍 Acercar aquí</button>
+    <button class="ctx-item ia" onclick="ctxAccion('ai_invent')">✨ Inventar evento con IA aquí</button>
+    <button class="ctx-item" onclick="ctxAccion('evento')">🎲 Evento aleatorio aquí</button>
+    <button class="ctx-item" onclick="ctxAccion('absurdo')">🐐 Suceso absurdo aquí</button>
+    <button class="ctx-item" onclick="ctxAccion('arco')">📖 Iniciar arco narrativo aquí</button>
+    <button class="ctx-item" onclick="ctxAccion('geo')">🌋 Geología viva aquí</button>
+  </div>
+
+  <div id="flash-banner">
+    <div id="flash-card">
+      <div id="flash-icon"></div>
+      <div>
+        <div id="flash-title">—</div>
+        <div id="flash-sub">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top HUD unificado (2D ↔ 3D instantáneo sin perder estado) -->
+  <div id="hud">
+    <div class="era-block">
+      <span class="brand-dot"></span>
+      <div>
+        <div id="era">Cargando mundo...</div>
+        <div id="anio">Año 0 · Civ 1ª</div>
+      </div>
+    </div>
+
+    <div id="hud-stats">
+      <div class="pill verde">👥 <b id="s-pob">0</b></div>
+      <div class="pill oro">🪙 <b id="s-oro">0</b></div>
+      <div class="pill">🌾 <b id="s-com">0</b></div>
+      <div class="pill">😊 <b id="s-fel">0%</b></div>
+      <div class="pill">✨ <b id="s-fe">0%</b></div>
+      <div class="pill">📚 <b id="s-sab">0%</b></div>
+      <div class="pill violeta">🌪 <b id="s-caos">50%</b></div>
+      <div class="pill celeste" title="Cerebro IA híbrido para eventos y arcos">⚡ <b id="s-ia">IA</b></div>
+    </div>
+
+    <div class="hud-links">
+      <button class="nav-chip activo" id="btn-vista-2d" onclick="cambiarVista('2d')">🗺 Vector 2D</button>
+      <button class="nav-chip" id="btn-vista-3d" onclick="cambiarVista('3d')">🧊 3D</button>
+      <a class="nav-chip" href="/stats">Gráficos</a>
+    </div>
+  </div>
+
+  <!-- Barra Inferior -->
+  <div id="barra-inferior">
+    <div class="ctrl-row">
+      <div id="estado-conn"><span class="dot"></span><span id="estado-txt">conectando</span></div>
+      <div class="ctrl-group">
+        <button class="btn" id="btn-congelado" onclick="cambiarRitmo('congelado')" title="Pausar">⏸</button>
+        <button class="btn" id="btn-lento" onclick="cambiarRitmo('lento')" title="Lento">🐢</button>
+        <button class="btn" id="btn-normal" onclick="cambiarRitmo('normal')" title="Normal">▶ 1x</button>
+        <button class="btn" id="btn-rapido" onclick="cambiarRitmo('rapido')" title="Rápido">⏩ 3x</button>
+        <button class="btn" id="btn-turbo" onclick="cambiarRitmo('turbo')" title="Turbo">⚡</button>
+      </div>
+      <div class="ctrl-group">
+        <button class="btn" onclick="camZoom(1)" title="Acercar (+)">＋</button>
+        <button class="btn" onclick="camZoom(-1)" title="Alejar (-)">－</button>
+        <button class="btn" onclick="camRecentrar()" title="Encuadrar mapa (R)">⌖</button>
+        <button class="btn" onclick="camSeguir('lider')" title="Seguir líder">👑</button>
+        <button class="btn" onclick="camSeguir('ciudad')" title="Ir a capital">🏰</button>
+        <button class="btn" id="btn-ctrl-mode" onclick="ciclarModoControl()" title="Alternar modo de scroll entre Auto, Trackpad Mac y Mouse">🖱 Auto</button>
+        <button class="btn" id="btn-3d-rotl" style="display:none" onclick="window._orbitarIzq && window._orbitarIzq()" title="Rotar izquierda (Q)">⟲</button>
+        <button class="btn" id="btn-3d-rotr" style="display:none" onclick="window._orbitarDer && window._orbitarDer()" title="Rotar derecha (E)">⟳</button>
+        <button class="btn" id="btn-3d-tilt" style="display:none" onclick="window._toggleVistaHorizontal && window._toggleVistaHorizontal()" title="Cambiar ángulo vertical">📐</button>
+      </div>
+      <div class="ctrl-group">
+        <button class="btn violeta" onclick="dispararEvento({})" title="Disparar evento aleatorio ya">🎲 Evento</button>
+        <button class="btn rosa" onclick="dispararEvento({absurdo:true})" title="Evento absurdo o paradójico">🐐 Absurdo</button>
+        <button class="btn celeste" id="btn-ia-invent" onclick="inventarConIA({})" title="Usar el Cerebro IA (Gemini/Groq/Ollama) para inventar un evento único ahora">✨ IA Inventar</button>
+      </div>
+    </div>
+    <div id="reloj">—</div>
+  </div>
+</div>
+
+<aside>
+  <header>
+    <div>
+      <h1>Mundo Ranuk v4</h1>
+      <div class="lema" id="lema">Simulación no-determinista · bajo Emilio y Ranukita</div>
+    </div>
+    <div class="chaos-mini">
+      <div class="chaos-mini-txt">ENTROPÍA<b id="caos-aside">48%</b></div>
+      <div id="caos-gauge"></div>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab-btn activo" data-tab="cronica" onclick="cambiarTab('cronica')">Crónica</button>
+    <button class="tab-btn" data-tab="eventos" onclick="cambiarTab('eventos')">Eventos</button>
+    <button class="tab-btn" data-tab="mundo" onclick="cambiarTab('mundo')">Mundo</button>
+    <button class="tab-btn" data-tab="telegram" onclick="cambiarTab('telegram')">Telegram</button>
+    <button class="tab-btn" data-tab="hacedor" onclick="cambiarTab('hacedor')">Hacedor</button>
+    <button class="tab-btn" data-tab="capas" onclick="cambiarTab('capas')">Capas</button>
+  </div>
+
+  <!-- TAB 1: CRÓNICA -->
+  <div class="tab-panel activo" id="tab-cronica">
+    <div class="filter-bar" id="filtros-cronica">
+      <button class="f-chip activo" onclick="setFiltroCronica('todos', this)">Todos</button>
+      <button class="f-chip" onclick="setFiltroCronica('importantes', this)">⭐ Importantes</button>
+      <button class="f-chip" onclick="setFiltroCronica('absurdo', this)">🐐 Absurdo</button>
+      <button class="f-chip" onclick="setFiltroCronica('cosmos', this)">☄️ Cosmos</button>
+      <button class="f-chip" onclick="setFiltroCronica('politica', this)">⚔️ Política</button>
+      <button class="f-chip" onclick="setFiltroCronica('genesis_evento', this)">🧬 Inventados</button>
+    </div>
+    <div id="lista-cronica" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+
+  <!-- TAB 2: EVENTOS, ARCOS & AUTO-GENERACIÓN -->
+  <div class="tab-panel" id="tab-eventos">
+    <div class="card">
+      <div class="sec-title"><span>Motor Evolutivo + IA Híbrida</span><span id="ev-combos" style="font-family:var(--font-mono);color:var(--verde)">—</span></div>
+      <div style="font-size:11px;color:var(--dim);margin-bottom:8px">
+        Combina entropía CSPRNG, mutación genética de eventos y el Cerebro IA (APIs gratuitas + Ollama local).
+      </div>
+      <div style="margin-bottom:8px">
+        <div class="tg-row" style="margin:0 0 3px"><span>Nivel de Caos / Surrealismo</span><b id="lbl-caos-slider" style="color:var(--violeta)">48%</b></div>
+        <input type="range" id="slider-caos" min="10" max="95" value="48" onchange="ajustarCaos(this.value)">
+      </div>
+      <div class="btn-grid">
+        <button class="action-btn ia" onclick="inventarConIA({})">✨ Inventar con IA</button>
+        <button class="action-btn ia" onclick="inventarConIA({absurdo:true})">🤯 IA Absurdo</button>
+        <button class="action-btn" onclick="dispararEvento({})">🎲 Evento Aleatorio</button>
+        <button class="action-btn" onclick="dispararEvento({arco:true})">📖 Iniciar Arco</button>
+        <button class="action-btn" onclick="mutarEvento('cruce')">🧬 Cruzar 2 Eventos</button>
+        <button class="action-btn" onclick="fetch('/api/geo?tipo=aleatorio')">🌋 Geología Viva</button>
+      </div>
+    </div>
+
+    <div class="sec-title"><span>Arcos Narrativos Activos</span><span id="cnt-arcos">0</span></div>
+    <div id="lista-arcos" style="display:flex;flex-direction:column;gap:7px"></div>
+
+    <div class="sec-title"><span>Eventos Auto-Inventados por el Mundo</span><span id="cnt-inventados">0</span></div>
+    <div id="lista-blueprints" style="display:flex;flex-direction:column;gap:6px"></div>
+  </div>
+
+  <!-- TAB 3: MUNDO -->
+  <div class="tab-panel" id="tab-mundo">
+    <div class="sec-title"><span>Tesorería y Recursos</span></div>
+    <div class="res-grid" id="grid-recursos"></div>
+
+    <div class="sec-title"><span>Ciudades y Heráldica</span><span id="cnt-ciudades">0</span></div>
+    <div id="lista-ciudades" style="display:flex;flex-direction:column;gap:7px"></div>
+
+    <div class="sec-title"><span>Facciones y Diplomacia</span><span id="cnt-facciones">0</span></div>
+    <div id="lista-facciones" style="display:flex;flex-direction:column;gap:7px"></div>
+
+    <div class="sec-title"><span>Reliquias & Leyendas</span></div>
+    <div id="lista-reliquias" style="display:flex;flex-direction:column;gap:6px"></div>
+  </div>
+
+  <!-- TAB 4: APARTADO DE TELEGRAM -->
+  <div class="tab-panel" id="tab-telegram">
+    <div class="tg-status-card">
+      <div class="sec-title" style="color:#7bd2ff;margin-top:0">
+        <span>✈️ Apartado Telegram</span>
+        <span id="tg-badge" class="badge badge-logica">—</span>
+      </div>
+      <div style="font-size:11px;color:#b8d7eb;margin-bottom:8px" id="tg-info">Comprobando enlace con Telegram...</div>
+      <div class="tg-row">
+        <span>Auto-envío de hitos importantes</span>
+        <label class="switch"><input type="checkbox" id="tg-enabled" onchange="guardarConfigTG()"><span class="slider"></span></label>
+      </div>
+      <div style="margin:6px 0">
+        <div class="tg-row" style="margin:0 0 2px"><span>Umbral de importancia mínimo</span><b id="tg-imp-val" style="color:#7bd2ff">78/100</b></div>
+        <input type="range" id="tg-imp" min="50" max="95" value="78" oninput="document.getElementById('tg-imp-val').textContent=this.value+'/100'" onchange="guardarConfigTG()">
+      </div>
+      <div class="tg-row">
+        <span>Cooldown anti-spam</span>
+        <select id="tg-cooldown" class="ui-sel" onchange="guardarConfigTG()">
+          <option value="30">30 seg</option>
+          <option value="120">2 min</option>
+          <option value="240" selected>4 min</option>
+          <option value="600">10 min</option>
+          <option value="1800">30 min</option>
+        </select>
+      </div>
+      <div style="font-size:10px;color:var(--dim);margin-top:6px">Categorías habilitadas:</div>
+      <div class="cat-chips" id="tg-cats"></div>
+      <div class="btn-grid" style="margin-top:10px">
+        <button class="action-btn" style="border-color:rgba(42,171,238,0.5)" onclick="enviarTelegram('parte')">📨 Enviar Parte Ahora</button>
+        <button class="action-btn" onclick="enviarTelegram('test')">🔔 Probar Alerta</button>
+      </div>
+      <div id="tg-feedback" style="font-size:10.5px;color:var(--verde);margin-top:6px;min-height:14px"></div>
+    </div>
+
+    <div class="sec-title"><span>Historial de Despachos a Telegram</span><span id="tg-count">0</span></div>
+    <div id="tg-feed" style="display:flex;flex-direction:column;gap:7px"></div>
+  </div>
+
+  <!-- TAB 5: CEREBRO IA & HACEDOR -->
+  <div class="tab-panel" id="tab-hacedor">
+    <div class="ai-card">
+      <div class="sec-title" style="color:#9fe7ff;margin-top:0">
+        <span>⚡ Cerebro IA Híbrido</span>
+        <span id="ai-badge" class="badge badge-ia">—</span>
+      </div>
+      <div style="font-size:11px;color:#c9e8f5;margin-bottom:8px" id="ai-info">Detectando proveedores gratuitos locales...</div>
+      <div class="tg-row">
+        <span>Modo de Inteligencia</span>
+        <select id="ai-modo" class="ui-sel" onchange="guardarConfigAI()">
+          <option value="hibrido">⚡ Híbrido (APIs Gratis + Local)</option>
+          <option value="local">🖥 Solo Ollama Local</option>
+          <option value="procedural">⚙️ Solo Procedural</option>
+        </select>
+      </div>
+      <div class="tg-row">
+        <span>Cooldown automático</span>
+        <select id="ai-cooldown" class="ui-sel" onchange="guardarConfigAI()">
+          <option value="20">20 seg</option>
+          <option value="45" selected>45 seg</option>
+          <option value="90">90 seg</option>
+          <option value="180">3 min</option>
+        </select>
+      </div>
+      <div class="tg-row">
+        <span>Enriquecer capítulos de Arcos</span>
+        <input type="checkbox" id="ai-arcos" checked onchange="guardarConfigAI()">
+      </div>
+      <div class="tg-row">
+        <span>Titulares de alto impacto</span>
+        <input type="checkbox" id="ai-titulares" checked onchange="guardarConfigAI()">
+      </div>
+      <div id="ai-provs" style="font-size:10.5px;color:var(--dim);margin:6px 0"></div>
+      <button class="action-btn ia" style="width:100%" onclick="inventarConIA({})">✨ Inventar y Disparar Evento IA Ahora</button>
+    </div>
+
+    <div class="card">
+      <div class="sec-title"><span>El Hacedor (Demiurgo)</span></div>
+      <div style="font-size:11px;color:var(--dim);margin-bottom:8px" id="hacedor-resumen">Observando el mundo...</div>
+      <div class="btn-grid">
+        <button class="action-btn" onclick="forzarHacedor()">🜲 Invocar Hacedor</button>
+        <button class="action-btn" onclick="fetch('/api/ley_cuantica').then(()=>cargarNoticias())">⚖️ Ley Cuántica</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="sec-title"><span>Oráculo Cuántico (Monte Carlo)</span></div>
+      <div id="quantum-box" style="display:flex;flex-direction:column;gap:5px"></div>
+    </div>
+    <div class="card">
+      <div class="sec-title"><span>Libreta de Aprendizaje</span></div>
+      <div id="aprendizaje-box" style="display:flex;flex-direction:column;gap:4px;font-size:11px"></div>
+    </div>
+    <div class="card">
+      <div class="sec-title"><span>Leyes y Fenómenos Activos</span></div>
+      <div id="leyes-box" style="font-size:11px;color:var(--dim)">—</div>
+    </div>
+  </div>
+
+  <!-- TAB 6: CAPAS VECTORIALES & CONTROLES -->
+  <div class="tab-panel" id="tab-capas">
+    <div class="sec-title"><span>Controles de Mouse y Trackpad</span></div>
+    <div class="card">
+      <div class="tg-row" style="margin-top:0">
+        <span>Comportamiento de scroll 2D</span>
+        <select id="sel-control-mode" class="ui-sel" onchange="aplicarModoControl(this.value)">
+          <option value="auto">🖱 Auto (Rueda=Zoom · 2D=Pan)</option>
+          <option value="trackpad">🖐 Trackpad Mac (2 dedos=Mover · Pellizco=Zoom)</option>
+          <option value="mouse">🖱 Mouse (Rueda=Siempre Zoom)</option>
+        </select>
+      </div>
+      <div style="font-size:10.5px;color:var(--dim);line-height:1.5;margin-top:6px">
+        • <b>Arrastrar</b>: mover con inercia suave · <b>Doble clic</b>: acercar / recentrar<br>
+        • <b>Clic derecho</b> (2D): menú del mapa para crear eventos en ese punto<br>
+        • <b>Minimapa</b> (abajo der.): clic o arrastrar para volar al instante<br>
+        • <b>En 3D</b>: arrastrar = mover · <b>Shift/Alt + arrastrar</b> o clic der. = orbitar · <b>Q/E</b> rotar
+      </div>
+    </div>
+
+    <div class="sec-title"><span>Capas del Atlas Vectorial</span></div>
+    <div class="layer-row"><span>⛰ Curvas topográficas y gratícula</span><input type="checkbox" checked onchange="motor.setCapa('contornos', this.checked)"></div>
+    <div class="layer-row"><span>🌊 Ríos vectoriales con corriente</span><input type="checkbox" checked onchange="motor.setCapa('rios', this.checked)"></div>
+    <div class="layer-row"><span>🛤 Red de comercio y diplomacia</span><input type="checkbox" checked onchange="motor.setCapa('rutas_comercio', this.checked)"></div>
+    <div class="layer-row"><span>⚡ Vectores de eventos y anomalías</span><input type="checkbox" checked onchange="motor.setCapa('vectores', this.checked)"></div>
+    <div class="layer-row"><span>⭕ Territorios de ciudades</span><input type="checkbox" checked onchange="motor.setCapa('territorios', this.checked)"></div>
+    <div class="layer-row"><span>🧭 Rosa de los Vientos y escala</span><input type="checkbox" checked onchange="motor.setCapa('brujula', this.checked)"></div>
+    <div class="layer-row"><span>🗺 Minimapa interactivo</span><input type="checkbox" checked onchange="motor.setCapa('minimapa', this.checked)"></div>
+    <div class="layer-row"><span>🌱 Mapa de calor de fertilidad</span><input type="checkbox" onchange="motor.setCapa('fertilidad', this.checked)"></div>
+    <div class="layer-row"><span>🏷 Etiquetas de ciudades</span><input type="checkbox" checked onchange="motor.setCapa('etiquetas', this.checked)"></div>
+    <div class="layer-row"><span>💬 Micro-pensamientos (al acercar)</span><input type="checkbox" checked onchange="motor.setCapa('pensamientos', this.checked)"></div>
+    <div class="layer-row"><span>🌦 Atmósfera, viento, aurora y noche</span><input type="checkbox" checked onchange="motor.setCapa('atmosfera', this.checked)"></div>
+
+    <div class="card" style="margin-top:8px;border-color:rgba(240,94,104,0.35)">
+      <div class="sec-title" style="color:var(--rojo)"><span>Reiniciar Simulación</span></div>
+      <div style="font-size:11px;color:var(--dim);margin-bottom:8px">Genera un continente y civilización totalmente nuevos desde el Año 0 con entropía fresca.</div>
+      <button class="action-btn" style="width:100%;border-color:rgba(240,94,104,0.45);color:#ffb3b9" onclick="reiniciarMundo()">✨ Nuevo Génesis No-Determinista</button>
+    </div>
+  </div>
+
+  <footer>
+    <span>Clic der.: menú mapa · Doble clic: zoom · 2D↔3D en vivo</span>
+    <span id="footer-coste">APIs gratis · $0.00</span>
+  </footer>
+</aside>
+
+<script type="module">
+import { MotorVectorial } from '/js/mundo_vector.js?v=42';
+import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=42';
+
+const $ = (id) => document.getElementById(id);
+let ultimoSnap = null;
+let filtroCronica = 'todos';
+let ultimoFlashId = '';
+let dominiosMeta = {};
+let vistaActual = '2d';
+let mod3D = null;
+let ctxData = null;
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function mostrarToast(msg, ms = 3200) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('visible');
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(() => el.classList.remove('visible'), ms);
+}
+
+const motor = new MotorVectorial($('lienzo'), {
+  tooltipEl: $('tooltip'),
+  onConnection(vivo, full) {
+    const el = $('estado-conn');
+    el.classList.toggle('vivo', vivo);
+    $('estado-txt').textContent = vivo ? 'mundo vivo' : 'reconectando';
+    if (full?.dominios) dominiosMeta = full.dominios;
+    if (full?.tick_segundos !== undefined) marcarRitmoDesdeSegs(full.tick_segundos);
+    if (full?.telegram) pintarEstadoTG(full.telegram);
+    if (full?.ai) pintarEstadoAI(full.ai);
+  },
+  onSnapshot(s, fullState) {
+    ultimoSnap = s;
+    pintarHUD(s);
+    pintarArcosYBlueprints(s);
+    pintarMundoTab(s);
+    pintarQuantumYLeyes(s);
+    revisarFlash(s);
+    // Compartir snapshot al motor 3D si está montado
+    if (mod3D && mod3D.recibirSnapshot3D) {
+      const mData = fullState?.mapa ? { mapa: fullState.mapa, ancho: fullState.ancho, alto: fullState.alto }
+        : (motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto } : null);
+      mod3D.recibirSnapshot3D(s, mData);
+    }
+  },
+  onContextMenu(info) {
+    ctxData = info;
+    const menu = $('ctx-menu');
+    const ent = info.hit ? ` · ${info.hit.tipo}` : '';
+    $('ctx-head').textContent = `📍 (${info.tileX}, ${info.tileY}) · ${info.bioma}${ent}`;
+    const mw = 230, mh = 225;
+    menu.style.left = Math.min(info.screenX, motor.cssW - mw - 8) + 'px';
+    menu.style.top = Math.min(info.screenY, motor.cssH - mh - 8) + 'px';
+    menu.classList.add('abierto');
+  },
+  async onSelect(hit) {
+    cerrarCtx();
+    const box = $('inspector');
+    if (hit.tipo === 'agente') {
+      try {
+        const ag = await (await fetch('/api/agent?id=' + hit.data.i)).json();
+        const rels = Object.values(ag.relaciones || {}).slice(0, 4)
+          .map(r => `<div class="mem-item">• <b>${esc(r.nombre)}</b> (${esc(r.tipo)}, ${r.peso > 0 ? '+' : ''}${r.peso})</div>`).join('') || '<div class="mem-item">Sin vínculos registrados aún.</div>';
+        const mems = (ag.memorias || []).slice().reverse().map(m => `<div class="mem-item">• ${esc(m)}</div>`).join('') || '<div class="mem-item">Recién comienza su historia.</div>';
+        box.innerHTML = `
+          <div class="insp-head">
+            <div>
+              <div class="tt-titulo" style="font-size:14px">${esc(ag.nombre)} ${esc(ag.linaje)} ${ag.leyenda ? '✨' : ''}</div>
+              <div class="tt-dato">${esc(ag.oficio)} · ${esc(ag.ciudad || 'errante')} · ${ag.edad} años</div>
+            </div>
+            <button class="insp-close" onclick="document.getElementById('inspector').classList.remove('abierto')">×</button>
+          </div>
+          <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px">
+            <span class="badge badge-logica">${esc(ag.estado_animo)}</span>
+            <span class="badge badge-extranha">${esc(ag.faccion)}</span>
+            ${(ag.rasgos || []).map(r => `<span class="badge badge-cosmica">${esc(r)}</span>`).join('')}
+          </div>
+          <div class="insp-grid">
+            <div class="insp-metric"><span>Salud / Energía</span><b>${Math.round(ag.salud)}% / ${Math.round(ag.energia)}%</b></div>
+            <div class="insp-metric"><span>Ánimo / Fe</span><b>${Math.round(ag.felicidad)}% / ${Math.round(ag.fe)}%</b></div>
+            <div class="insp-metric"><span>Riqueza / Saber</span><b>${ag.riqueza} 🪙 / ${ag.conocimiento}</b></div>
+            <div class="insp-metric"><span>Excentricidad</span><b>${Math.round(ag.excentricidad)}%</b></div>
+          </div>
+          ${ag.reliquia ? `<div class="card" style="padding:6px 8px;margin-bottom:6px;border-color:var(--borde-oro)">🏺 Porta: <b>${esc(ag.reliquia)}</b></div>` : ''}
+          <div class="sec-title"><span>Vínculos</span></div>${rels}
+          <div class="sec-title" style="margin-top:8px"><span>Memoria Biográfica</span></div>${mems}
+        `;
+        box.classList.add('abierto');
+      } catch (_) {}
+    } else if (hit.tipo === 'ciudad') {
+      const c = hit.data;
+      const alm = c.almacen || {};
+      box.innerHTML = `
+        <div class="insp-head">
+          <div style="display:flex;gap:10px;align-items:center">
+            ${escudoSVG(c.nombre, '', '', 38)}
+            <div>
+              <div class="tt-titulo" style="font-size:14px">${esc(c.nombre)}</div>
+              <div class="tt-dato">Especialidad: <b>${esc(c.especialidad || 'mixta')}</b> · (${c.x}, ${c.y})</div>
+            </div>
+          </div>
+          <button class="insp-close" onclick="document.getElementById('inspector').classList.remove('abierto')">×</button>
+        </div>
+        <div style="font-style:italic;color:var(--dim);font-size:11px;margin-bottom:8px">«${esc(c.lema || 'Tierra viva')}»</div>
+        <div class="insp-grid">
+          <div class="insp-metric"><span>Obras / Pico</span><b>${c.obras || 0} / ${c.pico_obras || 0}</b></div>
+          <div class="insp-metric"><span>Estabilidad / Cultura</span><b>${Math.round(c.estabilidad || 70)}% / ${Math.round(c.cultura || 10)}</b></div>
+          <div class="insp-metric"><span>Comida / Oro</span><b>${Math.round(alm.comida || 0)} / ${Math.round(alm.oro || 0)}</b></div>
+          <div class="insp-metric"><span>Madera / Cristal</span><b>${Math.round(alm.madera || 0)} / ${Math.round(alm.cristal || 0)}</b></div>
+        </div>
+      `;
+      box.classList.add('abierto');
+    } else if (hit.tipo === 'arco') {
+      const a = hit.data;
+      const hist = (a.historial || []).map((h, i) => `<div class="mem-item"><b>Cap. ${i + 1}:</b> ${esc(h)}</div>`).join('');
+      box.innerHTML = `
+        <div class="insp-head">
+          <div>
+            <div class="tt-titulo" style="font-size:14px">📖 ${esc(a.titulo)}</div>
+            <div class="tt-dato">Etapa ${a.etapa}/${a.max_etapas} · ${esc(a.dominio)} · ${esc(a.ciudad_foco || 'comarca')}</div>
+          </div>
+          <button class="insp-close" onclick="document.getElementById('inspector').classList.remove('abierto')">×</button>
+        </div>
+        <div class="sec-title"><span>Crónica del Arco</span></div>${hist || '<div class="mem-item">Iniciando...</div>'}
+      `;
+      box.classList.add('abierto');
+    } else if (hit.tipo === 'reliquia') {
+      const r = hit.data;
+      box.innerHTML = `
+        <div class="insp-head">
+          <div>
+            <div class="tt-titulo" style="font-size:14px">🏺 ${esc(r.nombre)}</div>
+            <div class="tt-dato">Rareza: <b>${esc(r.rareza)}</b> · Año ${r.creada_anio || 0}</div>
+          </div>
+          <button class="insp-close" onclick="document.getElementById('inspector').classList.remove('abierto')">×</button>
+        </div>
+        <div class="mem-item">Ubicación: <b>${esc(r.ubicacion)}</b></div>
+        <div class="mem-item">Poder: <b>+${r.fuerza || 1} sobre ${esc(r.efecto_sobre)}</b></div>
+        <div class="mem-item">Origen: ${esc(r.origen || 'hallazgo ancestral')}</div>
+      `;
+      box.classList.add('abierto');
+    } else if (hit.tipo === 'caravana') {
+      const car = hit.data;
+      box.innerHTML = `
+        <div class="insp-head">
+          <div>
+            <div class="tt-titulo" style="font-size:14px">🐪 Caravana Comercial</div>
+            <div class="tt-dato">${esc(car.origen)} → ${esc(car.destino)}</div>
+          </div>
+          <button class="insp-close" onclick="document.getElementById('inspector').classList.remove('abierto')">×</button>
+        </div>
+        <div class="mem-item">Carga transportada: <b>${esc(car.carga)}</b></div>
+      `;
+      box.classList.add('abierto');
+    } else if (hit.tipo === 'criatura') {
+      const cr = hit.data;
+      const sp = (ultimoSnap?.especies || {})[cr.e] || {};
+      box.innerHTML = `
+        <div class="insp-head">
+          <div>
+            <div class="tt-titulo" style="font-size:14px">🐾 ${esc(String(cr.e || '').toUpperCase())}</div>
+            <div class="tt-dato">Conducta: <b>${esc(sp.conducta || 'silvestre')}</b></div>
+          </div>
+          <button class="insp-close" onclick="document.getElementById('inspector').classList.remove('abierto')">×</button>
+        </div>
+        <div class="mem-item">${esc(sp.descripcion || 'Especie propia del ecosistema de Mundo Ranuk.')}</div>
+      `;
+      box.classList.add('abierto');
+    } else if (hit.tipo === 'edificio') {
+      const e = hit.data;
+      box.innerHTML = `
+        <div class="insp-head">
+          <div>
+            <div class="tt-titulo" style="font-size:14px">🏛 ${esc(String(e.t || '').toUpperCase())}</div>
+            <div class="tt-dato">Posición (${e.x}, ${e.y})${e.ci ? ' · ' + esc(e.ci) : ''}</div>
+          </div>
+          <button class="insp-close" onclick="document.getElementById('inspector').classList.remove('abierto')">×</button>
+        </div>
+        <div class="mem-item">Obra de la civilización activa.</div>
+      `;
+      box.classList.add('abierto');
+    }
+  }
+});
+window.motor = motor;
+
+// ---------- Unificación 2D Vector ↔ 3D (instantáneo en la misma ventana) ----------
+
+window.cambiarVista = async (vista) => {
+  if (vista !== '2d' && vista !== '3d') return;
+  if (vista === vistaActual) return;
+  cerrarCtx();
+  vistaActual = vista;
+  $('btn-vista-2d').classList.toggle('activo', vista === '2d');
+  $('btn-vista-3d').classList.toggle('activo', vista === '3d');
+  $('btn-ctrl-mode').style.display = vista === '2d' ? '' : 'none';
+  $('btn-3d-rotl').style.display = vista === '3d' ? '' : 'none';
+  $('btn-3d-rotr').style.display = vista === '3d' ? '' : 'none';
+  $('btn-3d-tilt').style.display = vista === '3d' ? '' : 'none';
+
+  const cont3d = $('escena-3d');
+  const lienzo2d = $('lienzo');
+
+  if (vista === '3d') {
+    const cx = motor.cam.x, cy = motor.cam.y;
+    motor.pausarRender();
+    lienzo2d.style.visibility = 'hidden';
+    cont3d.style.display = 'block';
+    try {
+      if (!mod3D) {
+        mostrarToast('Cargando escena 3D interactiva...');
+        mod3D = await import('/js/mundo3d.js?v=42');
+        mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
+          externo: true,
+          x: cx,
+          y: cy,
+          mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto } : null,
+          snapshotInicial: ultimoSnap,
+        });
+      } else {
+        mod3D.reanudarMundo3D(cx, cy);
+      }
+      mostrarToast('Vista 3D activa · Arrastrar: mover · Shift+Arrastrar / Clic der.: orbitar · Q/E: rotar', 3600);
+    } catch (err) {
+      mostrarToast('No se pudo inicializar WebGL 3D; volviendo a Vector 2D');
+      window.cambiarVista('2d');
+    }
+  } else {
+    let centro = null;
+    if (mod3D) {
+      centro = mod3D.obtenerCentro3D ? mod3D.obtenerCentro3D() : null;
+      mod3D.pausarMundo3D();
+    }
+    cont3d.style.display = 'none';
+    lienzo2d.style.visibility = 'visible';
+    motor.reanudarRender();
+    if (centro && typeof centro.x === 'number') {
+      motor.enfocar(centro.x, centro.y, Math.max(14, motor.cam.gzoom));
+    }
+    mostrarToast('Vista Vector 2D activa', 1800);
+  }
+};
+
+// Controles unificados de cámara (funcionan igual en 2D y en 3D)
+window.camZoom = (dir) => {
+  if (vistaActual === '3d') {
+    if (dir > 0 && window._zoomIn) window._zoomIn();
+    if (dir < 0 && window._zoomOut) window._zoomOut();
+  } else {
+    motor.zoomRel(dir > 0 ? 1.24 : 0.80);
+  }
+};
+window.camRecentrar = () => {
+  if (vistaActual === '3d' && window._recentrar) window._recentrar();
+  else motor.recentrar();
+};
+window.camSeguir = (modo) => {
+  if (vistaActual === '3d') {
+    if (modo === 'lider' && window._seguirLider) window._seguirLider();
+    if (modo === 'ciudad' && window._seguirCiudad) window._seguirCiudad();
+  } else {
+    motor.seguir(modo);
+  }
+};
+window.enfocarMundo = (wx, wy, z = 28) => {
+  if (vistaActual === '3d' && mod3D?.enfocar3D) mod3D.enfocar3D(wx, wy, 22);
+  else motor.enfocar(wx, wy, z);
+};
+
+// Modo Mouse / Trackpad
+function refrescarLabelControl() {
+  const lbl = { auto: '🖱 Auto', trackpad: '🖐 Trackpad', mouse: '🖱 Mouse' }[motor.modoControl] || '🖱 Auto';
+  $('btn-ctrl-mode').textContent = lbl;
+  $('sel-control-mode').value = motor.modoControl;
+}
+window.aplicarModoControl = (m) => {
+  motor.setModoControl(m);
+  refrescarLabelControl();
+  const desc = {
+    auto: 'Modo Auto: rueda vertical = zoom · gesto 2D trackpad = mover',
+    trackpad: 'Modo Trackpad Mac: 2 dedos = mover mapa · pellizco o Alt+scroll = zoom',
+    mouse: 'Modo Mouse: rueda = zoom anclado al cursor · arrastrar = mover',
+  }[m];
+  mostrarToast(desc, 3000);
+};
+window.ciclarModoControl = () => {
+  const ord = ['auto', 'trackpad', 'mouse'];
+  const next = ord[(ord.indexOf(motor.modoControl) + 1) % ord.length];
+  window.aplicarModoControl(next);
+};
+refrescarLabelControl();
+
+// ---------- Menú Contextual Clic Derecho ----------
+
+function cerrarCtx() { $('ctx-menu').classList.remove('abierto'); }
+window.addEventListener('click', (e) => { if (!e.target.closest('#ctx-menu')) cerrarCtx(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { cerrarCtx(); $('inspector').classList.remove('abierto'); } });
+
+window.ctxAccion = async (tipo) => {
+  const d = ctxData;
+  cerrarCtx();
+  if (!d) return;
+  if (tipo === 'zoom') {
+    motor.enfocar(d.worldX, d.worldY, Math.max(30, motor.cam.gzoom * 1.4));
+  } else if (tipo === 'evento') {
+    await window.dispararEvento({ x: d.tileX, y: d.tileY });
+    mostrarToast(`🎲 Evento disparado en (${d.tileX}, ${d.tileY})`);
+  } else if (tipo === 'absurdo') {
+    await window.dispararEvento({ absurdo: true, x: d.tileX, y: d.tileY });
+    mostrarToast(`🐐 Suceso absurdo en (${d.tileX}, ${d.tileY})`);
+  } else if (tipo === 'arco') {
+    await window.dispararEvento({ arco: true, x: d.tileX, y: d.tileY });
+    mostrarToast(`📖 Arco narrativo iniciado en (${d.tileX}, ${d.tileY})`);
+  } else if (tipo === 'ai_invent') {
+    await window.inventarConIA({ x: d.tileX, y: d.tileY });
+  } else if (tipo === 'geo') {
+    await fetch(`/api/geo?tipo=aleatorio&x=${d.tileX}&y=${d.tileY}`);
+    mostrarToast(`🌋 Evento geológico lanzado en (${d.tileX}, ${d.tileY})`);
+  }
+};
+
+// ---------- HUD, Crónica, Mundo, Quantum ----------
+
+function pintarHUD(s) {
+  $('era').textContent = s.era || 'Primera Edad';
+  $('anio').textContent = `Año ${s.anio} · Civ ${s.civilizacion || 1}ª · ${s.arquetipo_mapa || 'isla'}`;
+  $('s-pob').textContent = `${s.poblacion}/${s.techo_poblacion || '?'}`;
+  $('s-oro').textContent = Math.round((s.recursos || {}).oro || 0);
+  $('s-com').textContent = Math.round(s.comida || 0);
+  $('s-fel').textContent = Math.round(s.felicidad || 0) + '%';
+  $('s-fe').textContent = Math.round(s.devocion || 0) + '%';
+  $('s-sab').textContent = Math.round(s.indice_saber || 0) + '%';
+  const caosPct = Math.round((s.caos || 0.5) * 100);
+  $('s-caos').textContent = caosPct + '%';
+  $('caos-aside').textContent = caosPct + '%';
+  $('caos-gauge').innerHTML = medidorCaosSVG(s.caos || 0.5);
+  $('lbl-caos-slider').textContent = caosPct + '%';
+  if (document.activeElement !== $('slider-caos')) $('slider-caos').value = caosPct;
+
+  if (s.ai_modo) {
+    const prov = s.ai_proveedor && s.ai_proveedor !== 'ninguno' ? s.ai_proveedor : (s.ai_modo === 'hibrido' ? 'API' : s.ai_modo);
+    $('s-ia').textContent = prov.toUpperCase();
+  }
+
+  const hora = s.hora_dia ?? 12;
+  const icC = { despejado:'☀️', nublado:'☁️', lluvia:'🌧', tormenta:'⛈', niebla:'🌫', calor:'🔥', helada:'❄️', viento:'🍃', aurora:'🌌' }[s.clima] || '☀️';
+  const icH = (hora >= 20 || hora < 6) ? '🌙' : (hora < 8 ? '🌅' : (hora >= 18 ? '🌇' : '🌤'));
+  $('reloj').textContent = `${icC} ${s.clima} ${icH} · Año ${s.anio} · Día ${s.tick}`;
+}
+
+function revisarFlash(s) {
+  const evs = s.eventos_recientes || [];
+  for (let i = evs.length - 1; i >= 0; i--) {
+    const ev = evs[i];
+    if ((ev.importancia || 0) < 72) continue;
+    const fid = `${ev.tick}:${ev.tipo}:${ev.titular}`;
+    if (fid === ultimoFlashId) return;
+    ultimoFlashId = fid;
+    const col = (dominiosMeta[ev.dominio] || {}).color || '#e8b856';
+    $('flash-icon').innerHTML = iconoDominioSVG(ev.dominio || 'historia', col, 24);
+    $('flash-title').textContent = ev.titular || ev.tipo;
+    $('flash-sub').textContent = (ev.texto || '').slice(0, 110);
+    $('flash-card').style.borderColor = col;
+    $('flash-banner').classList.add('visible');
+    clearTimeout(window._ft);
+    window._ft = setTimeout(() => $('flash-banner').classList.remove('visible'), 5200);
+    return;
+  }
+}
+
+function pintarArcosYBlueprints(s) {
+  const combos = Number(s.combinaciones_posibles || 0);
+  $('ev-combos').textContent = combos ? `${combos.toLocaleString('es-AR')}+ combos` : '∞';
+  const arcos = s.arcos || [];
+  $('cnt-arcos').textContent = arcos.length;
+  $('lista-arcos').innerHTML = arcos.length ? arcos.map(a => {
+    const pct = Math.round(((a.etapa || 1) / Math.max(1, a.max_etapas || 4)) * 100);
+    const ult = (a.historial || [])[a.historial.length - 1] || '';
+    return `<div class="card" style="cursor:pointer" onclick="enfocarMundo(${a.x}, ${a.y}, 28)">
+      <div class="news-head">
+        <div style="display:flex;align-items:center;gap:6px">${iconoDominioSVG(a.dominio, a.color, 16)}<b style="font-family:var(--font-display);font-size:12px">${esc(a.titulo)}</b></div>
+        <span class="badge badge-${esc(a.logica || 'logica')}">${a.etapa}/${a.max_etapas}</span>
+      </div>
+      <div class="prog-bar"><div class="prog-fill" style="width:${pct}%;background:${esc(a.color || '#9b7dff')}"></div></div>
+      <div style="font-size:11px;color:var(--dim)">${esc(ult.slice(0, 125))}</div>
+    </div>`;
+  }).join('') : '<div class="card" style="color:var(--dim);font-size:11px">Sin arcos activos; podés esperar al azar o tocar «Iniciar Arco».</div>';
+
+  const bps = s.blueprints_inventados || [];
+  $('cnt-inventados').textContent = s.eventos_inventados || bps.length;
+  $('lista-blueprints').innerHTML = bps.length ? bps.slice().reverse().map(b => `
+    <div class="card" style="padding:8px 10px">
+      <div class="news-head">
+        <div style="display:flex;align-items:center;gap:6px">${iconoDominioSVG(b.dominio, b.color, 15)}<b style="font-size:11.5px">${esc(b.nombre)}</b></div>
+        <span class="badge ${String(b.origen || '').startsWith('ia:') ? 'badge-ia' : 'badge-' + esc(b.logica || 'extranha')}">${String(b.origen || '').startsWith('ia:') ? esc(b.origen) : 'gen ' + b.generacion}</span>
+      </div>
+      <div style="font-size:10px;color:var(--dim);margin-top:3px">origen: ${esc(b.origen)} · dominio ${esc(b.dominio)} · año ${b.anio} · disparado ${b.veces}×</div>
+    </div>
+  `).join('') : '<div class="card" style="color:var(--dim);font-size:11px">El mundo inventará pronto su primer evento nuevo (o tocá «✨ Inventar con IA»).</div>';
+}
+
+function pintarMundoTab(s) {
+  const rec = s.recursos || {};
+  const labels = [
+    ['comida', '🌾 Comida'], ['madera', '🪵 Madera'], ['piedra', '🪨 Piedra'],
+    ['metal', '⚒ Metal'], ['cristal', '💎 Cristal'], ['oro', '🪙 Oro'],
+  ];
+  $('grid-recursos').innerHTML = labels.map(([k, lbl]) =>
+    `<div class="res-box"><span>${lbl}</span><b>${Math.round(rec[k] || 0)}</b></div>`
+  ).join('');
+
+  const cius = (s.lugares || []).filter(l => l.ciudad && !l.caida);
+  $('cnt-ciudades').textContent = cius.length;
+  $('lista-ciudades').innerHTML = cius.map(c => `
+    <div class="card entity-row" onclick="enfocarMundo(${c.x + 0.5}, ${c.y + 0.5}, 28)">
+      ${escudoSVG(c.nombre, '', '', 34)}
+      <div class="entity-info">
+        <div class="entity-name">${esc(c.nombre)}</div>
+        <div class="entity-sub">${esc(c.especialidad || 'villa')} · ${c.obras || 0} obras · estabilidad ${Math.round(c.estabilidad || 70)}%</div>
+      </div>
+    </div>
+  `).join('') || '<div class="card" style="color:var(--dim)">Sin ciudades aún.</div>';
+
+  const facs = s.facciones || [];
+  $('cnt-facciones').textContent = facs.length;
+  $('lista-facciones').innerHTML = facs.map(f => {
+    const trat = Object.entries(f.tratados || {}).map(([o, t]) => `${t === 'guerra' ? '⚔️' : '🤝'} ${o.slice(0, 14)}`).join(' · ');
+    return `<div class="card entity-row">
+      ${escudoSVG(f.nombre, f.color, f.emblema, 32)}
+      <div class="entity-info">
+        <div class="entity-name" style="color:${esc(f.color)}">${esc(f.nombre)}</div>
+        <div class="entity-sub">Ideología: ${esc(f.ideologia)} ${trat ? '· ' + esc(trat) : ''}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  const rels = s.reliquias || [];
+  const leys = s.leyendas || [];
+  $('lista-reliquias').innerHTML = [
+    ...rels.slice(-5).reverse().map(r => `<div class="card" style="padding:7px 10px;cursor:pointer" onclick="enfocarMundo(${r.x + 0.5}, ${r.y + 0.5}, 30)"><b>🏺 ${esc(r.nombre)}</b> <span class="badge badge-${r.rareza === 'absurda' ? 'absurda' : 'cosmica'}">${esc(r.rareza)}</span><div class="entity-sub">En ${esc(r.ubicacion)} · +${r.efecto_sobre}</div></div>`),
+    ...leys.slice(-4).reverse().map(l => `<div class="card" style="padding:7px 10px"><b>${esc(l.icono)} ${esc(l.nombre)} ${esc(l.titulo)}</b><div class="entity-sub">Año ${l.anio} · ${esc(l.gesta)}</div></div>`),
+  ].join('') || '<div class="card" style="color:var(--dim);font-size:11px">Aún no se descubrieron reliquias ni leyendas.</div>';
+}
+
+function pintarQuantumYLeyes(s) {
+  const pred = s.predicciones || {};
+  const keys = [['edad_dorada','Edad Dorada','#e8b856'], ['crecimiento','Crecimiento','#3dd9a8'], ['estancamiento','Estancamiento','#8b98b2'], ['colapso','Colapso','#ff9f43'], ['extincion','Extinción','#f05e68']];
+  $('quantum-box').innerHTML = keys.map(([k, lbl, col]) => {
+    const pct = Math.round((pred[k] || 0) * 100);
+    return `<div style="display:flex;align-items:center;gap:7px;font-size:11px">
+      <span style="width:88px;color:var(--dim)">${lbl}</span>
+      <div style="flex:1;height:6px;background:rgba(255,255,255,0.08);border-radius:99px"><div style="width:${pct}%;height:100%;background:${col};border-radius:99px"></div></div>
+      <span style="width:32px;text-align:right;font-family:var(--font-mono)">${pct}%</span>
+    </div>`;
+  }).join('');
+
+  const leyes = s.leyes || [];
+  const fens = s.fenomenos || [];
+  $('leyes-box').innerHTML = [
+    ...fens.map(f => `<div style="margin-bottom:4px;color:#c4b0ff">🌫 <b>${esc(f.nombre)}</b></div>`),
+    ...leyes.slice(-5).reverse().map(l => `<div style="margin-bottom:4px">📜 ${esc(l)}</div>`),
+  ].join('') || 'Sin leyes ni fenómenos globales vigentes.';
+}
+
+async function cargarNoticias() {
+  try {
+    let url = '/api/news?limite=60';
+    if (filtroCronica === 'importantes') url += '&min_importancia=68';
+    else if (filtroCronica !== 'todos') url += '&dominio=' + encodeURIComponent(filtroCronica);
+    const d = await (await fetch(url)).json();
+    const lista = $('lista-cronica');
+    const items = d.noticias || [];
+    lista.innerHTML = items.length ? items.map(n => {
+      const col = (dominiosMeta[n.dominio] || {}).color || '#e8b856';
+      const logCls = ['absurda', 'cosmica', 'extranha', 'logica'].includes(n.logica) ? n.logica : 'logica';
+      const hasXY = typeof n.x === 'number' && typeof n.y === 'number';
+      return `<div class="news-item">
+        <div class="news-head">
+          <div class="news-meta">
+            ${iconoDominioSVG(n.dominio || 'historia', col, 15)}
+            <span>AÑO ${n.anio}</span>
+            <span class="badge badge-${logCls}">${esc(n.logica || 'logica')}</span>
+          </div>
+          <span style="font:600 10px var(--font-mono);color:${(n.importancia||0)>=78 ? 'var(--oro)' : 'var(--dim)'}">★ ${n.importancia || 40}</span>
+        </div>
+        <div class="news-title">${esc(n.titular || n.tipo)}</div>
+        <div class="news-body">${esc(n.texto || n.cuerpo || '')}</div>
+        <div class="news-actions">
+          ${hasXY ? `<button class="mini-btn" onclick="enfocarMundo(${n.x}, ${n.y}, 28)">📍 Ver en mapa</button>` : ''}
+          <button class="mini-btn" onclick="enviarEventoATelegram(${n.id}, this)">✈️ Enviar a Telegram</button>
+        </div>
+      </div>`;
+    }).join('') : '<div class="card" style="color:var(--dim)">Sin noticias para este filtro todavía.</div>';
+    window._ultimasNoticiasMap = Object.fromEntries(items.map(x => [x.id, x]));
+  } catch (_) {}
+}
+
+// ---------- Cerebro IA Híbrido ----------
+
+function pintarEstadoAI(st) {
+  if (!st) return;
+  $('ai-badge').textContent = (st.modo || 'hibrido').toUpperCase();
+  const ult = st.ultimo_proveedor && st.ultimo_proveedor !== 'ninguno'
+    ? `Último: ${st.ultimo_proveedor} (${st.ultima_latencia_ms}ms) · ${st.total_llamadas} llamadas`
+    : `${(st.proveedores || []).length} carriles listos (Gemini/Groq/OpenRouter + Ollama)`;
+  $('ai-info').textContent = `${ult} · ${st.llamadas_ultima_hora}/${st.max_por_hora} en la última hora`;
+  $('ai-modo').value = st.modo || 'hibrido';
+  $('ai-cooldown').value = String(st.cooldown_sec || 45);
+  $('ai-arcos').checked = !!st.enriquecer_arcos;
+  $('ai-titulares').checked = !!st.enriquecer_titulares;
+  $('ai-provs').innerHTML = (st.proveedores || []).map(p =>
+    `<span class="badge badge-ia" style="margin:2px 3px 2px 0">${esc(p.nombre)} (${p.llaves}×)</span>`
+  ).join('');
+  $('footer-coste').textContent = st.api_disponible ? 'APIs gratis · $0.00' : 'Ollama local · $0.00';
+}
+
+async function cargarEstadoAI() {
+  try {
+    const st = await (await fetch('/api/ai/status')).json();
+    pintarEstadoAI(st);
+  } catch (_) {}
+}
+
+window.guardarConfigAI = async () => {
+  const body = {
+    modo: $('ai-modo').value,
+    cooldown_sec: Number($('ai-cooldown').value),
+    enriquecer_arcos: $('ai-arcos').checked,
+    enriquecer_titulares: $('ai-titulares').checked,
+  };
+  const st = await (await fetch('/api/ai/config', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })).json();
+  pintarEstadoAI(st);
+  mostrarToast(`⚡ Cerebro IA actualizado: modo ${st.modo}`);
+};
+
+window.inventarConIA = async (opts = {}) => {
+  const btn = $('btn-ia-invent');
+  if (btn) btn.textContent = '⏳ Pensando...';
+  mostrarToast('✨ El Cerebro IA está imaginando un evento único...', 4000);
+  try {
+    const r = await (await fetch('/api/ai/invent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts || {}),
+    })).json();
+    if (r.blueprint) {
+      mostrarToast(`✨ ${String(r.proveedor || 'IA').toUpperCase()} (${r.latencia_ms || 0}ms): «${r.blueprint.nombre}»`, 4500);
+    } else {
+      mostrarToast(r.mensaje || '🧬 Nuevo evento mutado');
+    }
+    setTimeout(() => { cargarNoticias(); cargarEstadoAI(); }, 550);
+  } catch (_) {
+    mostrarToast('⚠️ No se pudo invocar IA ahora');
+  } finally {
+    if (btn) btn.textContent = '✨ IA Inventar';
+  }
+};
+
+async function cargarAprendizaje() {
+  try {
+    const d = await (await fetch('/api/aprendizaje')).json();
+    $('hacedor-resumen').textContent = d.resumen || 'Observando el mundo...';
+    const entries = Object.entries(d.aprendido || {}).sort((a, b) => b[1].media - a[1].media).slice(0, 10);
+    $('aprendizaje-box').innerHTML = entries.length ? entries.map(([acc, v]) => {
+      const col = v.media >= 0 ? 'var(--verde)' : 'var(--rojo)';
+      return `<div style="display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid rgba(255,255,255,0.04)">
+        <span>${esc(acc)} <i style="color:var(--dim)">(${v.veces}×)</i></span>
+        <b style="color:${col};font-family:var(--font-mono)">${v.media >= 0 ? '+' : ''}${v.media.toFixed(2)}</b>
+      </div>`;
+    }).join('') : '<div style="color:var(--dim)">El Hacedor todavía está midiendo sus primeras intervenciones.</div>';
+  } catch (_) {}
+}
+
+// ---------- Telegram Panel ----------
+
+function pintarEstadoTG(est) {
+  const badge = $('tg-badge');
+  badge.textContent = est.configurado ? (est.enabled ? 'ACTIVO' : 'PAUSADO') : 'SIN CREDENCIALES';
+  badge.className = 'badge ' + (est.configurado && est.enabled ? 'badge-logica' : 'badge-absurda');
+  $('tg-info').textContent = est.configurado
+    ? `Bot enlazado (${est.fuente} · chat ${est.chat_id_masked}) · ${est.total_enviados} enviados`
+    : 'No se halló TG_BOT_TOKEN/TG_CHAT_ID en ~/.ranukita/telegram.env';
+  $('tg-enabled').checked = !!est.enabled;
+  $('tg-imp').value = est.min_importancia || 78;
+  $('tg-imp-val').textContent = (est.min_importancia || 78) + '/100';
+  $('tg-cooldown').value = String(est.cooldown_sec || 240);
+
+  const sel = new Set(est.categorias || []);
+  $('tg-cats').innerHTML = (est.categorias_disponibles || []).map(c =>
+    `<button class="cat-chip ${sel.has(c) ? 'on' : ''}" data-cat="${esc(c)}" onclick="toggleCatTG(this)">${esc(c)}</button>`
+  ).join('');
+}
+
+async function cargarTelegramFeed() {
+  try {
+    const d = await (await fetch('/api/telegram/feed?limite=30')).json();
+    if (d.estado) pintarEstadoTG(d.estado);
+    const msgs = d.mensajes || [];
+    $('tg-count').textContent = msgs.length;
+    $('tg-feed').innerHTML = msgs.length ? msgs.map(m => {
+      const hora = new Date((m.creado || 0) * 1000).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+      return `<div class="tg-bubble ${esc(m.estado)}">
+        <div class="news-head">
+          <span style="font:600 10px var(--font-mono);color:#7bd2ff">${esc(m.categoria)} · ★${m.importancia} · Año ${m.anio}</span>
+          <span class="badge badge-${m.estado === 'enviado' || m.estado === 'simulado' ? 'logica' : 'extranha'}">${esc(m.estado)} · ${hora}</span>
+        </div>
+        <div style="font:700 12px var(--font-display);margin:3px 0 2px">${esc(m.titular)}</div>
+        <div style="font-size:11px;color:#b8c5dc">${esc(String(m.cuerpo || '').replace(/<[^>]+>/g, '').slice(0, 170))}</div>
+      </div>`;
+    }).join('') : '<div class="card" style="color:var(--dim);font-size:11px">Todavía no hubo eventos con impacto suficiente para Telegram. Probá «Enviar Parte Ahora».</div>';
+  } catch (_) {}
+}
+
+window.toggleCatTG = (el) => { el.classList.toggle('on'); window.guardarConfigTG(); };
+
+window.guardarConfigTG = async () => {
+  const cats = [...document.querySelectorAll('#tg-cats .cat-chip.on')].map(el => el.dataset.cat);
+  const body = {
+    enabled: $('tg-enabled').checked,
+    min_importancia: Number($('tg-imp').value),
+    cooldown_sec: Number($('tg-cooldown').value),
+    categorias: cats,
+  };
+  const est = await (await fetch('/api/telegram/config', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })).json();
+  pintarEstadoTG(est);
+  $('tg-feedback').textContent = 'Configuración de Telegram guardada.';
+  setTimeout(() => { $('tg-feedback').textContent = ''; }, 2500);
+};
+
+window.enviarTelegram = async (tipo) => {
+  $('tg-feedback').textContent = 'Enviando a Telegram...';
+  const r = await (await fetch('/api/telegram/send', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo }),
+  })).json();
+  $('tg-feedback').textContent = r.ok ? `✅ Enviado (${r.detalle})` : `⚠️ ${r.detalle}`;
+  cargarTelegramFeed();
+};
+
+window.enviarEventoATelegram = async (id, btn) => {
+  const n = (window._ultimasNoticiasMap || {})[id];
+  if (!n) return;
+  btn.textContent = 'Enviando...';
+  const r = await (await fetch('/api/telegram/send', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tipo: 'evento', titular: n.titular, texto: n.texto, categoria: n.dominio, importancia: n.importancia, logica: n.logica }),
+  })).json();
+  btn.textContent = r.ok ? '✅ En Telegram' : '⚠️ Error';
+  cargarTelegramFeed();
+};
+
+// ---------- Acciones Interactivas ----------
+
+window.cambiarTab = (nombre) => {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('activo', b.dataset.tab === nombre));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('activo', p.id === 'tab-' + nombre));
+  if (nombre === 'telegram') cargarTelegramFeed();
+  if (nombre === 'hacedor') { cargarAprendizaje(); cargarEstadoAI(); }
+  if (nombre === 'cronica') cargarNoticias();
+};
+
+window.setFiltroCronica = (f, btn) => {
+  filtroCronica = f;
+  document.querySelectorAll('#filtros-cronica .f-chip').forEach(c => c.classList.toggle('activo', c === btn));
+  cargarNoticias();
+};
+
+function marcarRitmoDesdeSegs(seg) {
+  const preset = seg <= 0 ? 'congelado' : seg <= 0.6 ? 'turbo' : seg <= 2 ? 'rapido' : seg <= 8 ? 'normal' : 'lento';
+  for (const k of ['congelado', 'lento', 'normal', 'rapido', 'turbo']) {
+    const b = $('btn-' + k);
+    if (b) b.classList.toggle('activo', k === preset);
+  }
+}
+
+window.cambiarRitmo = async (preset) => {
+  const d = await (await fetch('/api/ritmo?preset=' + preset)).json();
+  if (d.tick_segundos !== undefined) marcarRitmoDesdeSegs(d.tick_segundos);
+};
+
+window.dispararEvento = async (opts) => {
+  await fetch('/api/events/trigger', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts || {}),
+  });
+  setTimeout(cargarNoticias, 600);
+};
+
+window.mutarEvento = async (modo) => {
+  await fetch('/api/events/mutate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modo }),
+  });
+  setTimeout(cargarNoticias, 600);
+};
+
+window.ajustarCaos = async (pct) => {
+  $('lbl-caos-slider').textContent = pct + '%';
+  await fetch('/api/world/chaos', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ valor: Number(pct) / 100 }),
+  });
+};
+
+window.forzarHacedor = async () => {
+  $('hacedor-resumen').textContent = 'El Hacedor está deliberando...';
+  await fetch('/api/hacedor');
+  setTimeout(() => { cargarAprendizaje(); cargarNoticias(); }, 1000);
+};
+
+window.reiniciarMundo = async () => {
+  if (!confirm('¿Iniciar un Mundo Ranuk completamente nuevo desde el Año 0 con mapa y entropía frescos?')) return;
+  await fetch('/api/world/reset', { method: 'POST' });
+  setTimeout(() => location.reload(), 900);
+};
+
+// Arranque
+motor.iniciar().then(() => {
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('vista') === '3d') window.cambiarVista('3d');
+});
+cargarNoticias();
+cargarTelegramFeed();
+cargarAprendizaje();
+cargarEstadoAI();
+setInterval(cargarNoticias, 6000);
+setInterval(() => {
+  if ($('tab-telegram').classList.contains('activo')) cargarTelegramFeed();
+  if ($('tab-hacedor').classList.contains('activo')) cargarEstadoAI();
+}, 10000);
+</script>
+</body>
+</html>

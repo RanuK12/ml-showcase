@@ -1,0 +1,1880 @@
+import * as THREE from './three.module.min.js';
+
+// ============================================================
+// Mini-Mundo de Ranukita — Motor 3D Infinito y Procedural v7.0
+// ============================================================
+
+const TILE = 1;
+const AGUA = 0, ARENA = 1, PASTO = 2, BOSQUE = 3, PIEDRA = 4, MONTANA = 5;
+
+const SUELO = {
+  [ARENA]:   [0xd2ba80, 0xdfc78e, 0xc6ad72],
+  [PASTO]:   [0x3d7b43, 0x48894f, 0x356e3c],
+  [BOSQUE]:  [0x20562e, 0x276435, 0x1b4c26],
+  [PIEDRA]:  [0x6d7179, 0x7a7e86, 0x62666d],
+  [MONTANA]: [0x494c54, 0x565a62, 0x3f4248],
+};
+
+const ALTURA_SUELO = {
+  [AGUA]: 0.12, [ARENA]: 0.32, [PASTO]: 0.52,
+  [BOSQUE]: 0.65, [PIEDRA]: 0.85, [MONTANA]: 1.85,
+};
+
+const COLOR_EFECTO = {
+  fe: 0xe8b64c, felicidad: 0x4ec9a7, energia: 0xe0a458, conocimiento: 0x7fb4e8,
+  comida: 0xc7d67a, fecundidad: 0xd98fc0, mortalidad: 0xe05c5c,
+};
+
+const OFICIO = {
+  recolector: 0x8fd67a, talador: 0x2f9e5e, constructor: 0xe0a458,
+  sacerdote: 0xf8f2e4, erudito: 0x7fb4e8, guardia: 0xd94444,
+  granjero: 0xc7d67a, pescador: 0x3baec7,
+};
+
+const COLORES_HERALDICOS = [
+  0xb82626, 0x2264b8, 0x1e824c, 0xd4a017,
+  0x7d3c98, 0xd35400, 0x16a085, 0x5d6d7e,
+  0xc0392b, 0x2c3e50, 0xf39c12, 0x27ae60
+];
+
+function colorHeraldico(nombre) {
+  let h = 0;
+  for (let i = 0; i < (nombre || '').length; i++) h = (h * 31 + nombre.charCodeAt(i)) >>> 0;
+  return COLORES_HERALDICOS[h % COLORES_HERALDICOS.length];
+}
+
+const PALETA_MUROS = [
+  0xeae5dc, 0xd8ceb8, 0x8a5a37, 0x6e4528, 0x9e988b,
+  0x52555e, 0x7a4d28, 0x857a67, 0x484059, 0xa88862,
+  0x3e4a59, 0x5c4238, 0xb5a892, 0x73685c, 0x2d3748
+];
+
+const PALETA_TECHOS = [
+  0xba452a, 0x8a3826, 0x4a3628, 0x384654, 0xd93829,
+  0x735f94, 0x2980b9, 0x5a3e2a, 0x686e7d, 0xc25b3a,
+  0xe6b422, 0x3d6330, 0x7a4e28, 0x555a66, 0x16a085
+];
+
+function hash(x, y, s = 0) {
+  let h = (x * 73856093) ^ (y * 19349663) ^ (s * 83492791);
+  h = (h ^ (h >>> 13)) >>> 0;
+  return (h % 10000) / 10000;
+}
+
+function hashInt(x, y, s = 0) {
+  let h = (x * 73856093) ^ (y * 19349663) ^ (s * 83492791);
+  return ((h ^ (h >>> 13)) >>> 0);
+}
+
+function colorParaTile(t, x, y) {
+  const tonos = SUELO[t] || SUELO[PASTO];
+  const r = hash(x, y);
+  return tonos[r < .34 ? 0 : r < .72 ? 1 : 2];
+}
+
+// ============================================================
+// Estado global del motor 3D
+// ============================================================
+let scene, camera, renderer, raycaster, mouse;
+let contenedorEl, tooltipEl, etiquetasCiudadesEl;
+let mapa = null, ancho = 0, alto = 0;
+let snap = null, tSnap = 0, msPorTick = 2000, versionMapaActual = -1;
+let ultimoSnapRecibido = 0;
+
+// Grupos de la escena
+let meshesTerreno = {};
+let meshAgua = null, aguaCount = 0;
+let meshArboles = null, meshMontanasPicos = null;
+let meshCaminos = null, meshCalles = null, meshPlazas = null;
+let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup;
+let particulasClima = null;
+let solMesh, solCoronaMesh, solRayosMesh, lunaMesh, lunaHaloMesh, estrellasMesh;
+let sunLight, moonLight, hemiLight, ambientLight;
+
+// Listas de animación continua
+const aspasMolinos = [];
+const ruedasAgua = [];
+const barcosPuerto = [];
+const halosDivinos = [];
+const banderasOndeantes = [];
+const cristalesFlotantes = [];
+const anillosResonancia = [];
+const criaturasVoladoras = [];
+
+// Estado de la cámara orbital interactiva
+let camTarget = new THREE.Vector3(32, 0, 20);
+let camTargetGoal = new THREE.Vector3(32, 0, 20);
+let camTheta = Math.PI * 0.25;      // 45°
+let camPhi = Math.PI * 0.32;        // Vista cómoda
+let camDist = 38;
+let camThetaGoal = Math.PI * 0.25;
+let camPhiGoal = Math.PI * 0.32;
+let camDistGoal = 38;
+
+let isDragging = false, isRightDrag = false;
+let ultimoMouse = { x: 0, y: 0 };
+let mostrarCiudades = true;
+
+// Simulación de entidades a 60 FPS
+const cuerpos = new Map();
+const cuerposCriatura = new Map();
+const cuerposCaravana = new Map();
+let lastFrameTime = performance.now();
+let animTime = 0;
+let firmaTerrenoActual = '';
+
+// Geometrías base
+const geoBox = new THREE.BoxGeometry(1, 1, 1);
+const geoAgua = new THREE.BoxGeometry(0.98, 1, 0.98);
+const geoPlanoTile = new THREE.PlaneGeometry(0.96, 0.96);
+geoPlanoTile.rotateX(-Math.PI / 2);
+
+// ============================================================
+// Inicialización
+// ============================================================
+export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer) {
+  contenedorEl = contenedor;
+  tooltipEl = tooltipElement;
+  etiquetasCiudadesEl = etiquetasContainer;
+
+  const rect = contenedor.getBoundingClientRect();
+  if (rect.width < 10 || rect.height < 10) {
+    setTimeout(() => iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer), 200);
+    return;
+  }
+
+  // 1. Escena
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x081224);
+  scene.fog = new THREE.FogExp2(0x081224, 0.008);
+
+  // 2. Cámara de Perspectiva Orbital
+  const aspect = rect.width / rect.height || 1.6;
+  camera = new THREE.PerspectiveCamera(48, aspect, 0.5, 600);
+  actualizarPosCamara();
+
+  // 3. Renderer WebGL
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.setSize(rect.width, rect.height);
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.shadowMap.enabled = false;
+
+  const lienzoViejo = document.getElementById('lienzo');
+  if (lienzoViejo) lienzoViejo.remove();
+  renderer.domElement.id = 'lienzo';
+  renderer.domElement.style.position = 'absolute';
+  renderer.domElement.style.inset = '0';
+  renderer.domElement.style.zIndex = '1';
+  renderer.domElement.style.display = 'block';
+  renderer.domElement.style.width = '100%';
+  renderer.domElement.style.height = '100%';
+  contenedor.insertBefore(renderer.domElement, contenedor.firstChild);
+
+  raycaster = new THREE.Raycaster();
+  mouse = new THREE.Vector2();
+
+  // 4. Luces
+  ambientLight = new THREE.AmbientLight(0xdde5f4, 0.85);
+  scene.add(ambientLight);
+
+  hemiLight = new THREE.HemisphereLight(0xfff6e6, 0x1c2230, 0.6);
+  scene.add(hemiLight);
+
+  sunLight = new THREE.DirectionalLight(0xfff0d0, 1.25);
+  sunLight.position.set(30, 45, 20);
+  scene.add(sunLight);
+
+  moonLight = new THREE.DirectionalLight(0x7090c0, 0.0);
+  moonLight.position.set(-30, 45, -20);
+  scene.add(moonLight);
+
+  // 5. Grupos
+  edificiosGroup = new THREE.Group();
+  agentesGroup = new THREE.Group();
+  criaturasGroup = new THREE.Group();
+  caravanasGroup = new THREE.Group();
+  ciudadesDetallesGroup = new THREE.Group();
+  lucesNocheGroup = new THREE.Group();
+  combateGroup = new THREE.Group();
+  scene.add(edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup);
+
+  crearAstros();
+
+  // 6. Listeners
+  const canvas = renderer.domElement;
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  canvas.addEventListener('mousedown', onMouseDown);
+  canvas.addEventListener('mousemove', onMouseMove);
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  window.addEventListener('mouseup', onMouseUp);
+  window.addEventListener('resize', onResize);
+
+  window._setMostrarCiudades = (v) => { mostrarCiudades = v; };
+  window._toggleVistaHorizontal = () => {
+    camPhiGoal = camPhiGoal > 1.2 ? 0.35 : 1.45;
+  };
+
+  // 7. Carga de estado
+  cargarEstadoInicial();
+  conectarStream();
+  setInterval(verificarActualizaciones, 400);
+
+  lastFrameTime = performance.now();
+  requestAnimationFrame(animate);
+}
+
+// ============================================================
+// Cámara Orbital
+// ============================================================
+function actualizarPosCamara() {
+  const x = camTarget.x + camDist * Math.sin(camPhi) * Math.cos(camTheta);
+  const y = camTarget.y + camDist * Math.cos(camPhi);
+  const z = camTarget.z + camDist * Math.sin(camPhi) * Math.sin(camTheta);
+  camera.position.set(x, y, z);
+  camera.lookAt(camTarget);
+}
+
+function onResize() {
+  if (!renderer || !contenedorEl) return;
+  const rect = contenedorEl.getBoundingClientRect();
+  camera.aspect = rect.width / rect.height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(rect.width, rect.height);
+}
+
+function onWheel(e) {
+  e.preventDefault();
+  camDistGoal *= e.deltaY > 0 ? 1.08 : 0.92;
+  camDistGoal = Math.max(6, Math.min(110, camDistGoal));
+}
+
+function onMouseDown(e) {
+  if (e.button === 2 || e.button === 1) {
+    isRightDrag = true;
+    isDragging = false;
+  } else if (e.button === 0) {
+    isDragging = true;
+    isRightDrag = false;
+  }
+  ultimoMouse.x = e.clientX;
+  ultimoMouse.y = e.clientY;
+}
+
+function onMouseUp() {
+  isDragging = false;
+  isRightDrag = false;
+}
+
+function onMouseMove(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+  if (isDragging) {
+    const dx = e.clientX - ultimoMouse.x;
+    const dy = e.clientY - ultimoMouse.y;
+    camThetaGoal -= dx * 0.006;
+    camPhiGoal = Math.max(0.12, Math.min(Math.PI / 2 - 0.02, camPhiGoal - dy * 0.006));
+    ultimoMouse.x = e.clientX;
+    ultimoMouse.y = e.clientY;
+    return;
+  }
+
+  if (isRightDrag) {
+    const dx = e.clientX - ultimoMouse.x;
+    const dy = e.clientY - ultimoMouse.y;
+    const panSpeed = camDist * 0.0011;
+    const right = new THREE.Vector3();
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
+    right.crossVectors(forward, camera.up).normalize();
+
+    camTargetGoal.addScaledVector(right, -dx * panSpeed);
+    camTargetGoal.addScaledVector(forward, dy * panSpeed);
+    camTargetGoal.x = Math.max(-5, Math.min((ancho || 64) + 5, camTargetGoal.x));
+    camTargetGoal.z = Math.max(-5, Math.min((alto || 40) + 5, camTargetGoal.z));
+    camTargetGoal.y = 0;
+    ultimoMouse.x = e.clientX;
+    ultimoMouse.y = e.clientY;
+    return;
+  }
+
+  actualizarTooltip(e);
+}
+
+// ============================================================
+// Red y SSE
+// ============================================================
+function actualizarEstadoConexion(vivo, texto) {
+  const el = document.getElementById('estado');
+  if (el) {
+    el.className = vivo ? 'vivo' : 'muerto';
+    el.textContent = texto || (vivo ? 'el mundo late' : 'reconectando');
+  }
+}
+
+async function cargarEstadoInicial() {
+  try {
+    const res = await fetch('/api/state');
+    const d = await res.json();
+    if (d) {
+      if (d.mapa) {
+        mapa = d.mapa; ancho = d.ancho; alto = d.alto;
+        camTargetGoal.set(ancho / 2, 0, alto / 2);
+        camTarget.copy(camTargetGoal);
+      }
+      if (d.tick_segundos !== undefined) {
+        msPorTick = d.tick_segundos > 0 ? d.tick_segundos * 1000 : 99999999;
+        const preset = d.tick_segundos === 0 ? 'congelado' : d.tick_segundos <= 2 ? 'turbo' : d.tick_segundos <= 9 ? 'rapido' : 'normal';
+        if (window.actualizarBotonesRitmo) window.actualizarBotonesRitmo(preset);
+      }
+      const lemaEl = document.getElementById('lema');
+      if (lemaEl && d.dios) {
+        lemaEl.textContent = 'bajo el dios ' + d.dios + ' y la ley de ' + (d.soberana || 'la naturaleza');
+      }
+      if (d.snapshot) {
+        procesarSnapshot(d.snapshot);
+      }
+      actualizarEstadoConexion(true, 'el mundo late');
+    }
+  } catch (e) {
+    console.error('Error cargando estado inicial:', e);
+    actualizarEstadoConexion(false, 'reconectando');
+  }
+}
+
+let es = null;
+function conectarStream() {
+  try {
+    if (es) { try { es.close(); } catch(e){} }
+    es = new EventSource('/stream');
+    es.onopen = () => {
+      actualizarEstadoConexion(true, 'el mundo late');
+    };
+    es.onmessage = (ev) => {
+      try {
+        const nuevo = JSON.parse(ev.data);
+        procesarSnapshot(nuevo);
+      } catch (e) {
+        console.error('Error parseando SSE:', e);
+      }
+    };
+    es.onerror = () => {
+      actualizarEstadoConexion(false, 'reconectando');
+      try { es.close(); } catch(e){}
+      setTimeout(conectarStream, 2000);
+    };
+  } catch (e) {
+    setTimeout(conectarStream, 2000);
+  }
+}
+
+async function verificarActualizaciones() {
+  const tiempoSinDatos = performance.now() - ultimoSnapRecibido;
+  if (tiempoSinDatos > 600) {
+    try {
+      const d = await (await fetch('/api/state')).json();
+      if (d && d.snapshot) {
+        if (!snap || d.snapshot.tick !== snap.tick) {
+          if (d.mapa) { mapa = d.mapa; ancho = d.ancho; alto = d.alto; }
+          procesarSnapshot(d.snapshot);
+        }
+        actualizarEstadoConexion(true, 'el mundo late');
+      }
+    } catch (e) {
+      actualizarEstadoConexion(false, 'reconectando');
+    }
+  }
+}
+
+function procesarSnapshot(nuevo) {
+  if (!nuevo) return;
+  ultimoSnapRecibido = performance.now();
+  snap = nuevo;
+  tSnap = performance.now();
+
+  const fTerreno = (snap.version_mapa || 0) + '|' + ((snap.caminos || []).length) + '|' + ((snap.calles || []).length) + '|' + ((snap.lugares || []).length) + '|' + Math.floor((snap.indice_saber || 0)/15);
+  if (!meshesTerreno[PASTO] || fTerreno !== firmaTerrenoActual || (snap.version_mapa || 0) !== versionMapaActual) {
+    firmaTerrenoActual = fTerreno;
+    versionMapaActual = snap.version_mapa || 0;
+    if (mapa) buildTerrain();
+    else {
+      fetch('/api/state').then(r => r.json()).then(d => {
+        if (d.mapa) { mapa = d.mapa; ancho = d.ancho; alto = d.alto; buildTerrain(); }
+      }).catch(() => {});
+    }
+  }
+
+  actualizarEdificios();
+  actualizarCiudadesDetalles();
+  actualizarAgentesSnapshot();
+  actualizarCriaturasSnapshot();
+  actualizarCaravanasSnapshot();
+  actualizarEfectosCombate();
+  actualizarLucesNocturnas();
+  actualizarCielo();
+  actualizarClima();
+
+  if (window.pintarHud) window.pintarHud(snap);
+
+  const relojEl = document.getElementById('reloj');
+  if (relojEl) {
+    const hora = snap.hora_dia !== undefined ? snap.hora_dia : 12;
+    const clima = snap.clima || 'despejado';
+    const ICONO_CLIMA = { despejado:'☀️', nublado:'☁️', lluvia:'🌧', tormenta:'⛈', niebla:'🌫', calor:'🔥', helada:'❄️', viento:'🍃' };
+    const iconoHora = (hora >= 20 || hora < 6) ? '🌙' : (hora < 8 ? '🌅' : (hora >= 18 ? '🌇' : ''));
+    relojEl.textContent = (ICONO_CLIMA[clima] || '☀️') + ' ' + clima + ' ' + iconoHora + ' · año ' + snap.anio + ' · día ' + snap.tick;
+  }
+}
+
+// ============================================================
+// Terreno y Obras
+// ============================================================
+function buildTerrain() {
+  if (!mapa || !ancho || !alto) return;
+
+  for (const k of Object.keys(meshesTerreno)) {
+    scene.remove(meshesTerreno[k]);
+    meshesTerreno[k].dispose();
+  }
+  meshesTerreno = {};
+  if (meshAgua) { scene.remove(meshAgua); meshAgua.dispose(); meshAgua = null; }
+  if (meshArboles) { scene.remove(meshArboles); meshArboles.dispose(); meshArboles = null; }
+  if (meshMontanasPicos) { scene.remove(meshMontanasPicos); meshMontanasPicos.dispose(); meshMontanasPicos = null; }
+  if (meshCaminos) { scene.remove(meshCaminos); meshCaminos.dispose(); meshCaminos = null; }
+  if (meshCalles) { scene.remove(meshCalles); meshCalles.dispose(); meshCalles = null; }
+  if (meshPlazas) { scene.remove(meshPlazas); meshPlazas.dispose(); meshPlazas = null; }
+
+  const conteos = {};
+  let totalBosques = 0, totalMontanas = 0;
+  for (let y = 0; y < alto; y++) {
+    for (let x = 0; x < ancho; x++) {
+      const t = mapa[y][x];
+      conteos[t] = (conteos[t] || 0) + 1;
+      if (t === BOSQUE) totalBosques++;
+      if (t === MONTANA) totalMontanas++;
+    }
+  }
+
+  const matTerreno = {};
+  for (const t of [ARENA, PASTO, BOSQUE, PIEDRA, MONTANA]) {
+    matTerreno[t] = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  }
+
+  const dummy = new THREE.Object3D();
+  for (const t of [ARENA, PASTO, BOSQUE, PIEDRA, MONTANA]) {
+    const count = conteos[t] || 0;
+    if (count === 0) continue;
+    const mesh = new THREE.InstancedMesh(geoBox, matTerreno[t], count);
+    let idx = 0;
+    for (let y = 0; y < alto; y++) {
+      for (let x = 0; x < ancho; x++) {
+        if (mapa[y][x] !== t) continue;
+        const h = ALTURA_SUELO[t];
+        dummy.position.set(x, h / 2, y);
+        dummy.scale.set(1, h, 1);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(idx, dummy.matrix);
+        mesh.setColorAt(idx, new THREE.Color(colorParaTile(t, x, y)));
+        idx++;
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor.needsUpdate = true;
+    scene.add(mesh);
+    meshesTerreno[t] = mesh;
+  }
+
+  aguaCount = conteos[AGUA] || 0;
+  if (aguaCount > 0) {
+    const matAgua = new THREE.MeshLambertMaterial({ color: 0x1f7ca8, transparent: true, opacity: 0.82 });
+    meshAgua = new THREE.InstancedMesh(geoAgua, matAgua, aguaCount);
+    let idx = 0;
+    for (let y = 0; y < alto; y++) {
+      for (let x = 0; x < ancho; x++) {
+        if (mapa[y][x] !== AGUA) continue;
+        dummy.position.set(x, 0.12, y);
+        dummy.scale.set(1, 0.24, 1);
+        dummy.updateMatrix();
+        meshAgua.setMatrixAt(idx, dummy.matrix);
+        idx++;
+      }
+    }
+    meshAgua.instanceMatrix.needsUpdate = true;
+    scene.add(meshAgua);
+  }
+
+  if (totalBosques > 0) {
+    const matCopa = new THREE.MeshLambertMaterial({ color: 0x225c30 });
+    meshArboles = new THREE.InstancedMesh(geoBox, matCopa, totalBosques);
+    let idx = 0;
+    for (let y = 0; y < alto; y++) {
+      for (let x = 0; x < ancho; x++) {
+        if (mapa[y][x] !== BOSQUE) continue;
+        const r = hash(x, y, 9);
+        const altCopa = 0.58 + r * 0.38;
+        dummy.position.set(x, ALTURA_SUELO[BOSQUE] + altCopa / 2, y);
+        dummy.scale.set(0.74 + r * 0.18, altCopa, 0.74 + r * 0.18);
+        dummy.updateMatrix();
+        meshArboles.setMatrixAt(idx, dummy.matrix);
+        meshArboles.setColorAt(idx, new THREE.Color(r < 0.45 ? 0x1b4e28 : (r < 0.8 ? 0x246334 : 0x2f7a3f)));
+        idx++;
+      }
+    }
+    meshArboles.instanceMatrix.needsUpdate = true;
+    meshArboles.instanceColor.needsUpdate = true;
+    scene.add(meshArboles);
+  }
+
+  if (totalMontanas > 0) {
+    const matNieve = new THREE.MeshLambertMaterial({ color: 0xf0f5ff });
+    meshMontanasPicos = new THREE.InstancedMesh(geoBox, matNieve, totalMontanas);
+    let idx = 0;
+    for (let y = 0; y < alto; y++) {
+      for (let x = 0; x < ancho; x++) {
+        if (mapa[y][x] !== MONTANA) continue;
+        dummy.position.set(x, ALTURA_SUELO[MONTANA] + 0.38, y);
+        dummy.scale.set(0.64, 0.76, 0.64);
+        dummy.updateMatrix();
+        meshMontanasPicos.setMatrixAt(idx, dummy.matrix);
+        idx++;
+      }
+    }
+    meshMontanasPicos.instanceMatrix.needsUpdate = true;
+    scene.add(meshMontanasPicos);
+  }
+
+  const caminos = (snap && snap.caminos) || [];
+  if (caminos.length > 0) {
+    const matCamino = new THREE.MeshLambertMaterial({ color: 0xa88f5e });
+    meshCaminos = new THREE.InstancedMesh(geoPlanoTile, matCamino, caminos.length);
+    let idx = 0;
+    for (const [x, y] of caminos) {
+      if (!mapa[y] || mapa[y][x] === AGUA) continue;
+      dummy.position.set(x, ALTURA_SUELO[mapa[y][x]] + 0.015, y);
+      dummy.scale.set(0.92, 1, 0.92);
+      dummy.updateMatrix();
+      meshCaminos.setMatrixAt(idx, dummy.matrix);
+      idx++;
+    }
+    meshCaminos.count = idx;
+    meshCaminos.instanceMatrix.needsUpdate = true;
+    scene.add(meshCaminos);
+  }
+
+  const calles = (snap && snap.calles) || [];
+  if (calles.length > 0) {
+    const matCalle = new THREE.MeshLambertMaterial({ color: 0x686c75 });
+    meshCalles = new THREE.InstancedMesh(geoPlanoTile, matCalle, calles.length);
+    let idx = 0;
+    for (const [x, y] of calles) {
+      if (!mapa[y] || mapa[y][x] === AGUA) continue;
+      dummy.position.set(x, ALTURA_SUELO[mapa[y][x]] + 0.024, y);
+      dummy.scale.set(0.95, 1, 0.95);
+      dummy.updateMatrix();
+      meshCalles.setMatrixAt(idx, dummy.matrix);
+      idx++;
+    }
+    meshCalles.count = idx;
+    meshCalles.instanceMatrix.needsUpdate = true;
+    scene.add(meshCalles);
+  }
+
+  const ciudades = ((snap && snap.lugares) || []).filter(l => l.ciudad && !l.caida);
+  if (ciudades.length > 0) {
+    const matPlaza = new THREE.MeshLambertMaterial({ color: 0xb5a68c });
+    meshPlazas = new THREE.InstancedMesh(geoPlanoTile, matPlaza, ciudades.length);
+    let idx = 0;
+    for (const l of ciudades) {
+      if (!mapa[l.y] || mapa[l.y][l.x] === AGUA) continue;
+      dummy.position.set(l.x, ALTURA_SUELO[mapa[l.y][l.x]] + 0.032, l.y);
+      dummy.scale.set(1.5, 1, 1.5);
+      dummy.updateMatrix();
+      meshPlazas.setMatrixAt(idx, dummy.matrix);
+      idx++;
+    }
+    meshPlazas.count = idx;
+    meshPlazas.instanceMatrix.needsUpdate = true;
+    scene.add(meshPlazas);
+  }
+}
+
+// ============================================================
+// Detalles Urbanos, Bastiones y Estandartes por Ciudad
+// ============================================================
+function actualizarCiudadesDetalles() {
+  while (ciudadesDetallesGroup.children.length > 0) {
+    const obj = ciudadesDetallesGroup.children[0];
+    ciudadesDetallesGroup.remove(obj);
+    if (obj.geometry) obj.geometry.dispose();
+  }
+  banderasOndeantes.length = 0;
+
+  if (!snap || !snap.lugares) return;
+  const ciudades = snap.lugares.filter(l => l.ciudad && !l.caida);
+
+  for (const l of ciudades) {
+    const sH = ALTURA_SUELO[mapa?.[l.y]?.[l.x] ?? PASTO];
+    const col = colorHeraldico(l.nombre);
+    const obras = l.obras || 0;
+    const esMetropoli = obras > 35;
+    const esCiudadMedia = obras > 15 && !esMetropoli;
+
+    // Mástil y estandarte heráldico
+    const mastil = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.04, 2.2, 6),
+      new THREE.MeshLambertMaterial({ color: 0x4a3420 })
+    );
+    mastil.position.set(l.x, sH + 1.1, l.y);
+    ciudadesDetallesGroup.add(mastil);
+
+    const bandera = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.48, 0.32),
+      new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide, emissive: col, emissiveIntensity: 0.15 })
+    );
+    bandera.position.set(l.x + 0.24, sH + 1.9, l.y);
+    ciudadesDetallesGroup.add(bandera);
+    banderasOndeantes.push(bandera);
+
+    if (esMetropoli) {
+      const bastionMat = new THREE.MeshLambertMaterial({ color: 0x606570 });
+      const copaMat = new THREE.MeshLambertMaterial({ color: col });
+      for (const [bx, bz] of [[-0.85, -0.85], [0.85, -0.85], [-0.85, 0.85], [0.85, 0.85]]) {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.24, 0.90, 8), bastionMat);
+        b.position.set(l.x + bx, sH + 0.45, l.y + bz);
+        ciudadesDetallesGroup.add(b);
+
+        const alm = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.20, 0.18, 8), copaMat);
+        alm.position.set(l.x + bx, sH + 0.95, l.y + bz);
+        ciudadesDetallesGroup.add(alm);
+      }
+    } else if (esCiudadMedia) {
+      const estela = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.75, 0.30), new THREE.MeshLambertMaterial({ color: 0x9fa4ae }));
+      estela.position.set(l.x - 0.5, sH + 0.375, l.y - 0.5);
+      ciudadesDetallesGroup.add(estela);
+    }
+  }
+}
+
+// ============================================================
+// Generador Procedural Universal de Obras y Estructuras 3D
+// ============================================================
+const edificiosMap = new Map();
+
+function actualizarEdificios() {
+  const edis = (snap && snap.edificios) || [];
+  const activos = new Set();
+  const saber = (snap && (snap.indice_saber || 0)) || 0;
+
+  aspasMolinos.length = 0;
+  ruedasAgua.length = 0;
+  barcosPuerto.length = 0;
+  halosDivinos.length = 0;
+  cristalesFlotantes.length = 0;
+  anillosResonancia.length = 0;
+
+  for (const e of edis) {
+    const key = e.x + ',' + e.y;
+    activos.add(key);
+    let grp = edificiosMap.get(key);
+    if (!grp || grp.userData.tipoEdificio !== e.t || grp.userData.estiloEdificio !== (e.s || '')) {
+      if (grp) edificiosGroup.remove(grp);
+      grp = crearEdificioProceduralUniversal(e, saber);
+      edificiosGroup.add(grp);
+      edificiosMap.set(key, grp);
+    }
+    const sueloH = ALTURA_SUELO[mapa?.[e.y]?.[e.x] ?? PASTO];
+    grp.position.set(e.x, sueloH, e.y);
+
+    if (grp.userData.aspasMolino) aspasMolinos.push(grp.userData.aspasMolino);
+    if (grp.userData.ruedaAgua) ruedasAgua.push(grp.userData.ruedaAgua);
+    if (grp.userData.barco) barcosPuerto.push(grp.userData.barco);
+    if (grp.userData.haloDivino) halosDivinos.push(grp.userData.haloDivino);
+    if (grp.userData.cristal) cristalesFlotantes.push(grp.userData.cristal);
+    if (grp.userData.anillo) anillosResonancia.push(grp.userData.anillo);
+  }
+
+  for (const [key, grp] of edificiosMap) {
+    if (!activos.has(key)) {
+      edificiosGroup.remove(grp);
+      edificiosMap.delete(key);
+    }
+  }
+}
+
+function crearEdificioProceduralUniversal(e, saber) {
+  const grp = new THREE.Group();
+  const nombre = (e.t || 'choza').toLowerCase();
+  const estilo = (e.s || '').toLowerCase();
+  const clave = estilo || nombre;
+  grp.userData = { tipo: 'edificio', data: e, tipoEdificio: e.t, estiloEdificio: estilo };
+
+  const r0 = hash(e.x, e.y, 0);
+  const r1 = hash(e.x, e.y, 1);
+  const r2 = hash(e.x, e.y, 2);
+  const r3 = hash(e.x, e.y, 3);
+  const r4 = hash(e.x, e.y, 4);
+  const r5 = hash(e.x, e.y, 5);
+
+  const colHeral = colorHeraldico(nombre);
+  const colMuro = PALETA_MUROS[hashInt(e.x, e.y, 10) % PALETA_MUROS.length];
+  const colTecho = PALETA_TECHOS[hashInt(e.x, e.y, 11) % PALETA_TECHOS.length];
+
+  // 1. ARCOS, PUERTAS Y SISTEMAS DE ARISTAS
+  if (/arco|puerta|portal|arista/.test(clave)) {
+    const matCol = new THREE.MeshLambertMaterial({ color: colMuro });
+    const col1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.2, 0.18), matCol);
+    col1.position.set(-0.30, 0.60, 0);
+    const col2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.2, 0.18), matCol);
+    col2.position.set(0.30, 0.60, 0);
+    const arcoSup = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.20, 0.22), new THREE.MeshLambertMaterial({ color: colTecho }));
+    arcoSup.position.set(0, 1.25, 0);
+    grp.add(col1, col2, arcoSup);
+
+    // Orbe o Vórtice místico central
+    const vortice = new THREE.Mesh(
+      new THREE.TorusGeometry(0.20, 0.04, 6, 12),
+      new THREE.MeshBasicMaterial({ color: colHeral, transparent: true, opacity: 0.85 })
+    );
+    vortice.position.set(0, 0.70, 0);
+    grp.add(vortice);
+    grp.userData.anillo = vortice;
+  }
+  // 2. PILARES, COLUMNAS, PALOS Y TÓTEMS
+  else if (/pilar|palo|columna|monolito|estela|vara|totem|tótem/.test(clave)) {
+    const altPilar = 1.3 + r0 * 0.9;
+    const baseP = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.25, 0.40), new THREE.MeshLambertMaterial({ color: colMuro }));
+    baseP.position.set(0, 0.125, 0);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, altPilar, 6), new THREE.MeshLambertMaterial({ color: colMuro }));
+    shaft.position.set(0, 0.25 + altPilar / 2, 0);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.15, 0.36), new THREE.MeshLambertMaterial({ color: colTecho }));
+    cap.position.set(0, 0.25 + altPilar + 0.075, 0);
+    grp.add(baseP, shaft, cap);
+
+    // Cristal flotante en la cúspide
+    const gema = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.16),
+      new THREE.MeshBasicMaterial({ color: colHeral })
+    );
+    gema.position.set(0, 0.25 + altPilar + 0.32, 0);
+    grp.add(gema);
+    grp.userData.cristal = gema;
+  }
+  // 3. CRISTALES, DIAMANTES, GEMAS, LUMINARIAS Y RESPLANDOR
+  else if (/cristal|diamante|gema|luminaria|luminosa|ceniza|resplandor|estrella|luz|geoda/.test(clave)) {
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.35, 6), new THREE.MeshLambertMaterial({ color: 0x2d3748 }));
+    pedestal.position.set(0, 0.175, 0);
+    grp.add(pedestal);
+
+    const geoGema = r0 > 0.5 ? new THREE.OctahedronGeometry(0.38) : new THREE.IcosahedronGeometry(0.35);
+    const cristal = new THREE.Mesh(
+      geoGema,
+      new THREE.MeshBasicMaterial({ color: colHeral, transparent: true, opacity: 0.90 })
+    );
+    cristal.position.set(0, 0.85, 0);
+    grp.add(cristal);
+    grp.userData.cristal = cristal;
+
+    // Halo místico
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.03, 6, 16), new THREE.MeshBasicMaterial({ color: colHeral, transparent: true, opacity: 0.5 }));
+    halo.position.set(0, 0.85, 0);
+    halo.rotation.x = Math.PI / 2;
+    grp.add(halo);
+    grp.userData.anillo = halo;
+  }
+  // 4. PIRÁMIDES, ZIGURATS Y PILAS SAGRADAS
+  else if (/pirámide|piramide|zigurat|ziggurat|pila|altar/.test(clave)) {
+    const niv1 = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.30, 0.92), new THREE.MeshLambertMaterial({ color: colMuro }));
+    niv1.position.set(0, 0.15, 0);
+    const niv2 = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.28, 0.68), new THREE.MeshLambertMaterial({ color: colMuro }));
+    niv2.position.set(0, 0.44, 0);
+    const niv3 = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.25, 0.44), new THREE.MeshLambertMaterial({ color: colMuro }));
+    niv3.position.set(0, 0.70, 0);
+    const apex = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.35, 4), new THREE.MeshLambertMaterial({ color: colTecho, emissive: 0x332200 }));
+    apex.position.set(0, 0.98, 0);
+    apex.rotation.y = Math.PI / 4;
+    grp.add(niv1, niv2, niv3, apex);
+  }
+  // 5. COLISEOS, TEATROS Y ARENAS
+  else if (/coliseo|teatro|arena|círculo|circulo|anfiteatro|agora|ágora/.test(clave)) {
+    const paredCirc = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.48, 0.65, 8, 1, true), new THREE.MeshLambertMaterial({ color: colMuro, side: THREE.DoubleSide }));
+    paredCirc.position.set(0, 0.325, 0);
+    const arenaArena = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.08, 8), new THREE.MeshLambertMaterial({ color: 0xd2ba80 }));
+    arenaArena.position.set(0, 0.04, 0);
+    grp.add(paredCirc, arenaArena);
+  }
+  // 6. PUENTES, ACUEDUCTOS Y CONEXIONES
+  else if (/puente|acueducto|conexion|conexión/.test(clave)) {
+    const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.8, 0.45), new THREE.MeshLambertMaterial({ color: colMuro }));
+    p1.position.set(-0.35, 0.40, 0);
+    const p2 = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.8, 0.45), new THREE.MeshLambertMaterial({ color: colMuro }));
+    p2.position.set(0.35, 0.40, 0);
+    const tabla = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.50), new THREE.MeshLambertMaterial({ color: colTecho }));
+    tabla.position.set(0, 0.80, 0);
+    grp.add(p1, p2, tabla);
+  }
+  // 7. CASCADAS, FUENTES Y ESTANQUES
+  else if (/cascada|fuente|manantial|piscina|estanque|río|rio|marea/.test(clave)) {
+    const pilon = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.48, 0.30, 8), new THREE.MeshLambertMaterial({ color: 0x767c88 }));
+    pilon.position.set(0, 0.15, 0);
+    const agua = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.06, 8), new THREE.MeshLambertMaterial({ color: 0x2fa8d6, transparent: true, opacity: 0.9 }));
+    agua.position.set(0, 0.28, 0);
+    const surt = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.45, 6), new THREE.MeshLambertMaterial({ color: 0xa0a8b4 }));
+    surt.position.set(0, 0.38, 0);
+    grp.add(pilon, agua, surt);
+  }
+  // 8. SOMBRAS, CIMIENTOS, MURALLAS Y MUROS
+  else if (/sombra|cimiento|cimentación|cimentacion|muro|pared|valla|baluarte|muralla/.test(clave)) {
+    const m1 = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.65, 0.32), new THREE.MeshLambertMaterial({ color: 0x484c56 }));
+    m1.position.set(0, 0.325, 0);
+    const almena1 = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.16, 0.36), new THREE.MeshLambertMaterial({ color: colHeral }));
+    almena1.position.set(0, 0.70, 0);
+    grp.add(m1, almena1);
+  }
+  // 9. CANTO, RESONANCIA, ONDA Y ECUACIONES
+  else if (/canto|cántico|cantico|resonancia|sonido|onda|ecuacion|ecuación|melodía|melodia|ritmo/.test(clave)) {
+    const baseR = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.22, 0.60), new THREE.MeshLambertMaterial({ color: 0x3d374a }));
+    baseR.position.set(0, 0.11, 0);
+    const an1 = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.04, 6, 16), new THREE.MeshLambertMaterial({ color: colHeral }));
+    an1.position.set(0, 0.65, 0);
+    an1.rotation.x = Math.PI / 3;
+    grp.add(baseR, an1);
+    grp.userData.anillo = an1;
+  }
+
+  // 9b. FARO
+  else if (/faro|linterna|farol/.test(clave)) {
+    const fuste = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.55, 8), new THREE.MeshLambertMaterial({ color: colMuro }));
+    fuste.position.set(0, 0.78, 0);
+    const linterna = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.18, 0.28, 8), new THREE.MeshBasicMaterial({ color: colHeral }));
+    linterna.position.set(0, 1.68, 0);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.22, 8), new THREE.MeshLambertMaterial({ color: colTecho }));
+    cap.position.set(0, 1.92, 0);
+    grp.add(fuste, linterna, cap);
+    grp.userData.cristal = linterna;
+  }
+  // 9c. MOLINO
+  else if (/molino|noria/.test(clave)) {
+    const torreM = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.26, 1.15, 8), new THREE.MeshLambertMaterial({ color: colMuro }));
+    torreM.position.set(0, 0.58, 0);
+    const aspasGrp = new THREE.Group();
+    aspasGrp.position.set(0, 1.05, 0.26);
+    const aspaMat = new THREE.MeshLambertMaterial({ color: 0xf5f0e6 });
+    aspasGrp.add(new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.08, 0.02), aspaMat));
+    aspasGrp.add(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 0.02), aspaMat));
+    grp.add(torreM, aspasGrp);
+    grp.userData.aspasMolino = aspasGrp;
+  }
+  // 9d. HOSPITAL / ESCUELA
+  else if (/hospital|escuela|academia|aula/.test(clave)) {
+    const cuerpoH = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.58, 0.62), new THREE.MeshLambertMaterial({ color: colMuro }));
+    cuerpoH.position.set(0, 0.29, 0);
+    const techoH = new THREE.Mesh(new THREE.BoxGeometry(1.00, 0.10, 0.70), new THREE.MeshLambertMaterial({ color: colTecho }));
+    techoH.position.set(0, 0.63, 0);
+    const cruz = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.32, 0.04), new THREE.MeshLambertMaterial({ color: colHeral }));
+    cruz.position.set(0, 0.86, 0);
+    const cruz2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.04), new THREE.MeshLambertMaterial({ color: colHeral }));
+    cruz2.position.set(0, 0.92, 0);
+    grp.add(cuerpoH, techoH, cruz, cruz2);
+  }
+  // 9e. FORJA
+  else if (/forja|fragua|horno|yunque|crisol/.test(clave)) {
+    const nave = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.48, 0.72), new THREE.MeshLambertMaterial({ color: 0x4a4e56 }));
+    nave.position.set(0, 0.24, 0);
+    const chim = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.14, 0.55, 6), new THREE.MeshLambertMaterial({ color: 0x363a42 }));
+    chim.position.set(0.22, 0.72, -0.10);
+    const boca = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.10), new THREE.MeshLambertMaterial({ color: 0xff5500, emissive: 0xff3300 }));
+    boca.position.set(0, 0.22, 0.38);
+    grp.add(nave, chim, boca);
+  }
+  // 9f. MINA
+  else if (/mina|galería|galeria|catacumba|cripta/.test(clave)) {
+    const mont = new THREE.Mesh(new THREE.ConeGeometry(0.48, 0.55, 5), new THREE.MeshLambertMaterial({ color: 0x5a5e66 }));
+    mont.position.set(0, 0.28, 0);
+    const bocaM = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.16), new THREE.MeshLambertMaterial({ color: 0x1a1c20 }));
+    bocaM.position.set(0, 0.16, 0.28);
+    const vagon = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.10, 0.16), new THREE.MeshLambertMaterial({ color: colHeral }));
+    vagon.position.set(0.28, 0.08, 0.18);
+    grp.add(mont, bocaM, vagon);
+  }
+  // 9g. JARDÍN / LABERINTO / INVERNADERO
+  else if (/jardin|jardín|laberinto|invernadero|umbráculo|umbraculo|pérgola|pergola/.test(clave)) {
+    const seto1 = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.28, 0.12), new THREE.MeshLambertMaterial({ color: 0x2f7a3a }));
+    seto1.position.set(0, 0.14, 0.36);
+    const seto2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.28, 0.90), new THREE.MeshLambertMaterial({ color: 0x3d8b45 }));
+    seto2.position.set(0.36, 0.14, 0);
+    const seto3 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.28, 0.90), new THREE.MeshLambertMaterial({ color: 0x2f7a3a }));
+    seto3.position.set(-0.36, 0.14, 0);
+    const flor = new THREE.Mesh(new THREE.SphereGeometry(0.10, 6, 6), new THREE.MeshLambertMaterial({ color: colHeral }));
+    flor.position.set(0, 0.28, 0);
+    grp.add(seto1, seto2, seto3, flor);
+  }
+  // 9h. RELOJ
+  else if (/reloj|gnomon|carillón|carillon|campanario/.test(clave)) {
+    const fusteR = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.20, 0.36), new THREE.MeshLambertMaterial({ color: colMuro }));
+    fusteR.position.set(0, 0.60, 0);
+    const disco = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.06, 12), new THREE.MeshLambertMaterial({ color: 0xf2ead8 }));
+    disco.position.set(0, 1.05, 0.20);
+    disco.rotation.x = Math.PI / 2;
+    const aguja = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.02), new THREE.MeshLambertMaterial({ color: colHeral }));
+    aguja.position.set(0, 1.08, 0.24);
+    grp.add(fusteR, disco, aguja);
+  }
+  // 9i. TERMAS
+  else if (/termas|baños|banos|termal/.test(clave)) {
+    const pileta = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.22, 8), new THREE.MeshLambertMaterial({ color: 0x767c88 }));
+    pileta.position.set(-0.18, 0.11, 0);
+    const aguaT = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 8), new THREE.MeshLambertMaterial({ color: 0x3ec4d6, transparent: true, opacity: 0.85 }));
+    aguaT.position.set(-0.18, 0.22, 0);
+    const pileta2 = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.16, 8), new THREE.MeshLambertMaterial({ color: 0x6a7080 }));
+    pileta2.position.set(0.32, 0.08, 0.10);
+    grp.add(pileta, aguaT, pileta2);
+  }
+  // 9j. ASTILLERO
+  else if (/astillero|dársena|darsena|muelle|hangar/.test(clave)) {
+    const grada = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.14, 0.70), new THREE.MeshLambertMaterial({ color: 0x5a3a20 }));
+    grada.position.set(0, 0.07, 0);
+    const casco = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.62), new THREE.MeshLambertMaterial({ color: 0x7a4e28 }));
+    casco.position.set(0.10, 0.22, 0);
+    const grua = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.70, 0.08), new THREE.MeshLambertMaterial({ color: colHeral }));
+    grua.position.set(-0.32, 0.42, 0);
+    const brazo = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.06, 0.06), new THREE.MeshLambertMaterial({ color: colTecho }));
+    brazo.position.set(-0.08, 0.74, 0);
+    grp.add(grada, casco, grua, brazo);
+  }
+  // 9k. OBSERVATORIO
+  else if (/observatorio|planetario/.test(clave)) {
+    const baseO = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 0.45, 10), new THREE.MeshLambertMaterial({ color: colMuro }));
+    baseO.position.set(0, 0.23, 0);
+    const cupulaO = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: colTecho }));
+    cupulaO.position.set(0, 0.45, 0);
+    const tubo = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.42, 6), new THREE.MeshLambertMaterial({ color: colHeral }));
+    tubo.position.set(0.18, 0.72, 0.10);
+    tubo.rotation.z = -Math.PI / 5;
+    grp.add(baseO, cupulaO, tubo);
+  }
+  // 9l. CIRCO
+  else if (/circo/.test(clave)) {
+    const lona = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.70, 8), new THREE.MeshLambertMaterial({ color: colHeral }));
+    lona.position.set(0, 0.55, 0);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.50, 0.12, 8), new THREE.MeshLambertMaterial({ color: colMuro }));
+    ring.position.set(0, 0.06, 0);
+    grp.add(ring, lona);
+  }
+  // 9m. SILO
+  else if (/silo|granero|aljibe|cisterna/.test(clave)) {
+    const tanque = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 1.05, 10), new THREE.MeshLambertMaterial({ color: colMuro }));
+    tanque.position.set(0, 0.53, 0);
+    const tapa = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.22, 10), new THREE.MeshLambertMaterial({ color: colTecho }));
+    tapa.position.set(0, 1.16, 0);
+    grp.add(tanque, tapa);
+  }
+  // 9n. ORÁCULO
+  else if (/oraculo|oráculo/.test(clave)) {
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.40, 6), new THREE.MeshLambertMaterial({ color: colMuro }));
+    pedestal.position.set(0, 0.20, 0);
+    const orbeO = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshBasicMaterial({ color: colHeral, transparent: true, opacity: 0.85 }));
+    orbeO.position.set(0, 0.62, 0);
+    grp.add(pedestal, orbeO);
+    grp.userData.cristal = orbeO;
+  }
+
+  // 10. TIPOS CLÁSICOS (Granja, Templo, Taller, Biblioteca, Puerto, Mercado, Torre, Choza)
+  else if (nombre === 'granja') {
+    const granero = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.65, 0.54), new THREE.MeshLambertMaterial({ color: 0x8a2c22 }));
+    granero.position.set(-0.12, 0.325, 0);
+    const techo = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.35, 4), new THREE.MeshLambertMaterial({ color: 0x4a3628 }));
+    techo.position.set(-0.12, 0.80, 0);
+    techo.rotation.y = Math.PI / 4;
+    const torreMolino = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.10, 8), new THREE.MeshLambertMaterial({ color: 0xd8ceb8 }));
+    torreMolino.position.set(0.32, 0.55, 0);
+    const aspasGrp = new THREE.Group();
+    aspasGrp.position.set(0.32, 1.05, 0.24);
+    const aspaMat = new THREE.MeshLambertMaterial({ color: 0xf5f0e6 });
+    aspasGrp.add(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.08, 0.02), aspaMat));
+    aspasGrp.add(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.02), aspaMat));
+    grp.add(granero, techo, torreMolino, aspasGrp);
+    grp.userData.aspasMolino = aspasGrp;
+  } else if (nombre === 'taller') {
+    const taller = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.70, 0.78), new THREE.MeshLambertMaterial({ color: 0x50545c }));
+    taller.position.set(0, 0.35, 0);
+    const tejado = new THREE.Mesh(new THREE.ConeGeometry(0.60, 0.40, 4), new THREE.MeshLambertMaterial({ color: 0x8a3826 }));
+    tejado.position.set(0, 0.90, 0);
+    tejado.rotation.y = Math.PI / 4;
+    const boca = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.18), new THREE.MeshLambertMaterial({ color: 0xff5500, emissive: 0xff3300 }));
+    boca.position.set(0, 0.22, 0.40);
+    const ruedaAgua = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.06, 8), new THREE.MeshLambertMaterial({ color: 0x5a3e28 }));
+    ruedaAgua.position.set(0.42, 0.24, 0);
+    ruedaAgua.rotation.z = Math.PI / 2;
+    grp.add(taller, tejado, boca, ruedaAgua);
+    grp.userData.ruedaAgua = ruedaAgua;
+  } else if (nombre === 'templo' || nombre === 'santuario') {
+    const podio = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.18, 0.96), new THREE.MeshLambertMaterial({ color: 0xd8d0bc }));
+    podio.position.set(0, 0.09, 0);
+    const colMat = new THREE.MeshLambertMaterial({ color: 0xf8f2e4 });
+    for (const [cx, cz] of [[-0.34, -0.34], [0.34, -0.34], [-0.34, 0.34], [0.34, 0.34]]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.95, 8), colMat);
+      col.position.set(cx, 0.65, cz);
+      grp.add(col);
+    }
+    const cupula = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xf5c427, emissive: 0x554400 }));
+    cupula.position.set(0, 1.24, 0);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 8, 16), new THREE.MeshBasicMaterial({ color: 0xffea60, transparent: true, opacity: 0.75 }));
+    halo.position.set(0, 1.85, 0);
+    halo.rotation.x = Math.PI / 2;
+    grp.add(podio, cupula, halo);
+    grp.userData.haloDivino = halo;
+  } else if (nombre === 'biblioteca') {
+    const sala = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.95, 0.82), new THREE.MeshLambertMaterial({ color: 0x484059 }));
+    sala.position.set(0, 0.475, 0);
+    const techo = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.65, 4), new THREE.MeshLambertMaterial({ color: 0x735f94 }));
+    techo.position.set(0, 1.27, 0);
+    techo.rotation.y = Math.PI / 4;
+    const vitral = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.48, 0.04), new THREE.MeshLambertMaterial({ color: 0x00d4ff, emissive: 0x0088cc }));
+    vitral.position.set(0, 0.55, 0.42);
+    grp.add(sala, techo, vitral);
+  } else if (nombre === 'puerto') {
+    const muelle = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.18, 0.96), new THREE.MeshLambertMaterial({ color: 0x5a3a20 }));
+    muelle.position.set(0, 0.09, 0);
+    const barcoGrp = new THREE.Group();
+    barcoGrp.position.set(0.36, 0.18, 0);
+    barcoGrp.add(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.65), new THREE.MeshLambertMaterial({ color: 0x7a4e28 })));
+    const mastil = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.65, 6), new THREE.MeshLambertMaterial({ color: 0x3e2815 }));
+    mastil.position.set(0, 0.35, 0);
+    barcoGrp.add(mastil);
+    const vela = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.40), new THREE.MeshLambertMaterial({ color: 0xf5f5f0, side: THREE.DoubleSide }));
+    vela.position.set(0, 0.38, 0.12);
+    barcoGrp.add(vela);
+    grp.add(muelle, barcoGrp);
+    grp.userData.barco = barcoGrp;
+  } else if (nombre === 'mercado') {
+    const basePab = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.35, 0.85), new THREE.MeshLambertMaterial({ color: 0x7a4d28 }));
+    basePab.position.set(0, 0.175, 0);
+    const toldo1 = new THREE.Mesh(new THREE.ConeGeometry(0.48, 0.32, 4), new THREE.MeshLambertMaterial({ color: 0xd93829 }));
+    toldo1.position.set(-0.18, 0.65, 0);
+    toldo1.rotation.y = Math.PI / 4;
+    const toldo2 = new THREE.Mesh(new THREE.ConeGeometry(0.48, 0.32, 4), new THREE.MeshLambertMaterial({ color: 0x2980b9 }));
+    toldo2.position.set(0.18, 0.65, 0);
+    toldo2.rotation.y = Math.PI / 4;
+    grp.add(basePab, toldo1, toldo2);
+  } else if (nombre === 'torre' || nombre === 'muralla') {
+    const altTorre = nombre === 'torre' ? 1.85 : 0.95;
+    const torre = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.45, altTorre, 8), new THREE.MeshLambertMaterial({ color: 0x545862 }));
+    torre.position.set(0, altTorre / 2, 0);
+    const almena = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.40, 0.26, 8), new THREE.MeshLambertMaterial({ color: 0x6a6f7b }));
+    almena.position.set(0, altTorre + 0.12, 0);
+    grp.add(torre, almena);
+  }
+  // 11. SÍNTESIS PROCEDURAL TOTAL PARA CUALQUIER OTRO NOMBRE
+  else {
+    const t1h = 0.36 + r0 * 0.22;
+    const t2h = 0.30 + r1 * 0.26;
+    const t3h = 0.20 + r2 * 0.20;
+    const w1 = 0.58 + r3 * 0.22;
+    const w2 = 0.44 + r4 * 0.16;
+    const w3 = 0.28 + r5 * 0.12;
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(w1, t1h, w1 * 0.90), new THREE.MeshLambertMaterial({ color: colMuro }));
+    b1.position.set(0, t1h / 2, 0);
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(w2, t2h, w2 * 0.90), new THREE.MeshLambertMaterial({ color: colTecho }));
+    b2.position.set(0, t1h + t2h / 2, 0);
+    const b3 = new THREE.Mesh(new THREE.BoxGeometry(w3, t3h, w3), new THREE.MeshLambertMaterial({ color: colHeral }));
+    b3.position.set(0, t1h + t2h + t3h / 2, 0);
+    const gema = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.10 + r0 * 0.07),
+      new THREE.MeshBasicMaterial({ color: colHeral, transparent: true, opacity: 0.88 })
+    );
+    gema.position.set(0, t1h + t2h + t3h + 0.20, 0);
+    grp.add(b1, b2, b3, gema);
+    grp.userData.cristal = gema;
+  }
+
+  return grp;
+}
+
+// ============================================================
+// Iluminación Nocturna
+// ============================================================
+function actualizarLucesNocturnas() {
+  const hora = (snap && snap.hora_dia !== undefined) ? snap.hora_dia : 12;
+  const esNoche = hora >= 19 || hora < 6;
+
+  while (lucesNocheGroup.children.length > 0) {
+    const obj = lucesNocheGroup.children[0];
+    lucesNocheGroup.remove(obj);
+    if (obj.geometry) obj.geometry.dispose();
+  }
+
+  if (!esNoche || !snap || !snap.lugares) return;
+
+  const antorchaGeo = new THREE.SphereGeometry(0.14, 6, 6);
+  const antorchaMat = new THREE.MeshBasicMaterial({ color: 0xffaa22 });
+
+  for (const l of snap.lugares) {
+    if (!l.ciudad || l.caida) continue;
+    const sH = ALTURA_SUELO[mapa?.[l.y]?.[l.x] ?? PASTO] + 0.6;
+    const f1 = new THREE.Mesh(antorchaGeo, antorchaMat);
+    f1.position.set(l.x + 0.6, sH, l.y + 0.6);
+    lucesNocheGroup.add(f1);
+
+    const f2 = new THREE.Mesh(antorchaGeo, antorchaMat);
+    f2.position.set(l.x - 0.6, sH, l.y - 0.6);
+    lucesNocheGroup.add(f2);
+  }
+}
+
+// ============================================================
+// Efectos de Combate / Luchas
+// ============================================================
+function actualizarEfectosCombate() {
+  while (combateGroup.children.length > 0) {
+    const obj = combateGroup.children[0];
+    combateGroup.remove(obj);
+    if (obj.geometry) obj.geometry.dispose();
+  }
+  if (!snap || !snap.guerras || snap.guerras <= 0) return;
+
+  const chispaMat = new THREE.MeshBasicMaterial({ color: 0xff4400 });
+  const agentesLuchando = (snap.agentes || []).filter(a => a.a === 'luchar' || a.a === 'vigilar');
+  for (const a of agentesLuchando.slice(0, 10)) {
+    const sH = ALTURA_SUELO[mapa?.[a.y]?.[a.x] ?? PASTO] + 0.8;
+    const spk = new THREE.Mesh(new THREE.SphereGeometry(0.10, 4, 4), chispaMat);
+    spk.position.set(a.x + (Math.random() - 0.5) * 0.4, sH + Math.random() * 0.3, a.y + (Math.random() - 0.5) * 0.4);
+    combateGroup.add(spk);
+  }
+}
+
+// ============================================================
+// Agentes con Trajes, Sombreros y Herramientas
+// ============================================================
+function actualizarAgentesSnapshot() {
+  const activos = new Set();
+  for (const a of (snap && snap.agentes) || []) {
+    const key = 'a' + a.i;
+    activos.add(key);
+    let c = cuerpos.get(key);
+    if (!c || c.oficioActual !== a.o || c.accionActual !== a.a || c.esLider !== a.j
+        || c.tono !== a.c || c.rasgo !== a.g || c.leyenda !== a.l) {
+      if (c && c.mesh) agentesGroup.remove(c.mesh);
+      const grp = crearAgenteDetallado(a);
+      agentesGroup.add(grp);
+      c = {
+        x: a.x, y: a.y, z: a.y, dir: 1, paso: Math.random() * 10,
+        targetX: a.tx !== undefined ? a.tx : a.x,
+        targetY: a.ty !== undefined ? a.ty : a.y,
+        wp: 0, mesh: grp, data: a,
+        oficioActual: a.o, accionActual: a.a, esLider: a.j,
+        tono: a.c, rasgo: a.g, leyenda: a.l
+      };
+      cuerpos.set(key, c);
+    }
+    c.data = a;
+    c.targetX = a.tx !== undefined ? a.tx : a.x;
+    c.targetY = a.ty !== undefined ? a.ty : a.y;
+  }
+
+  for (const [key, c] of cuerpos) {
+    if (!activos.has(key)) {
+      agentesGroup.remove(c.mesh);
+      cuerpos.delete(key);
+    }
+  }
+}
+
+function crearAgenteDetallado(a) {
+  const grp = new THREE.Group();
+  let color = OFICIO[a.o] || 0xc9ced8;
+  if (typeof a.c === 'number' && a.c >= 0) {
+    color = new THREE.Color().setHSL(((a.c % 360) + 360) % 360 / 360, 0.42, 0.48).getHex();
+  }
+
+  const cuerpoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.16), new THREE.MeshLambertMaterial({ color }));
+  cuerpoMesh.position.set(0, 0.32, 0);
+  grp.add(cuerpoMesh);
+
+  const cabezaMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), new THREE.MeshLambertMaterial({ color: 0xf0c9a0 }));
+  cabezaMesh.position.set(0, 0.58, 0);
+  grp.add(cabezaMesh);
+
+  const o = a.o || '';
+  const act = a.a || '';
+
+  if (a.l && !a.j) {
+    const haloL = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.02, 6, 12), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.7 }));
+    haloL.position.set(0, 0.78, 0);
+    haloL.rotation.x = Math.PI / 2;
+    const capaL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.04), new THREE.MeshLambertMaterial({ color: 0x4a3a78 }));
+    capaL.position.set(0, 0.32, -0.10);
+    grp.add(haloL, capaL);
+  }
+
+  if (a.g) {
+    const g = String(a.g).toLowerCase();
+    let sc = 1;
+    if (/valiente|fiero|audaz|impetuoso/.test(g)) sc = 1.08;
+    else if (/melancólico|melancolico|humilde|callado/.test(g)) sc = 0.90;
+    else if (/visionario|lúcido|lucido|curioso/.test(g)) sc = 1.04;
+    grp.scale.set(sc, sc, sc);
+    if (/visionario|devoto|piadoso|radiante/.test(g)) {
+      const gemaA = new THREE.Mesh(new THREE.OctahedronGeometry(0.045), new THREE.MeshBasicMaterial({ color: 0x88ddff }));
+      gemaA.position.set(0.12, 0.52, 0.06);
+      grp.add(gemaA);
+    }
+  }
+
+  if (a.j) {
+    const corona = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.13, 0.11, 0.09, 6),
+      new THREE.MeshLambertMaterial({ color: 0xffd700, emissive: 0x886600 })
+    );
+    corona.position.set(0, 0.72, 0);
+    grp.add(corona);
+
+    const capa = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.36, 0.04), new THREE.MeshLambertMaterial({ color: 0x9e1b1b }));
+    capa.position.set(0, 0.32, -0.10);
+    grp.add(capa);
+  } else if (o === 'talador' || act === 'talar') {
+    const hachaMango = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.38, 4), new THREE.MeshLambertMaterial({ color: 0x5a3e28 }));
+    hachaMango.position.set(0.16, 0.38, 0.12);
+    hachaMango.rotation.x = Math.PI / 4;
+    const hachaHoja = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.08, 0.02), new THREE.MeshLambertMaterial({ color: 0x808894 }));
+    hachaHoja.position.set(0.16, 0.48, 0.22);
+    grp.add(hachaMango, hachaHoja);
+  } else if (o === 'constructor' || act === 'construir') {
+    const martilloMango = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.30, 4), new THREE.MeshLambertMaterial({ color: 0x5a3e28 }));
+    martilloMango.position.set(0.16, 0.32, 0.10);
+    const martilloCabeza = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.06), new THREE.MeshLambertMaterial({ color: 0x363a42 }));
+    martilloCabeza.position.set(0.16, 0.45, 0.10);
+    grp.add(martilloMango, martilloCabeza);
+  } else if (o === 'granjero' || act === 'cosechar' || act === 'regar') {
+    const sombrero = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.08, 8), new THREE.MeshLambertMaterial({ color: 0xd9ba52 }));
+    sombrero.position.set(0, 0.69, 0);
+    grp.add(sombrero);
+
+    const azadon = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.42, 4), new THREE.MeshLambertMaterial({ color: 0x6e4e2a }));
+    azadon.position.set(0.16, 0.35, 0.05);
+    grp.add(azadon);
+  } else if (o === 'pescador' || act === 'pescar') {
+    const cania = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.02, 0.60, 4), new THREE.MeshLambertMaterial({ color: 0xbfa87a }));
+    cania.position.set(0.18, 0.45, 0.15);
+    cania.rotation.x = Math.PI / 6;
+    grp.add(cania);
+  } else if (o === 'sacerdote' || act === 'rezar') {
+    const baculo = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.65, 6), new THREE.MeshLambertMaterial({ color: 0xd4af37 }));
+    baculo.position.set(0.16, 0.42, 0.08);
+    const orbe = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffea60 }));
+    orbe.position.set(0.16, 0.76, 0.08);
+    grp.add(baculo, orbe);
+  } else if (o === 'erudito' || act === 'estudiar') {
+    const libro = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.06), new THREE.MeshLambertMaterial({ color: 0x2b588a }));
+    libro.position.set(0.14, 0.32, 0.12);
+    grp.add(libro);
+  } else if (o === 'guardia' || act === 'vigilar' || act === 'luchar') {
+    const yelmo = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.14, 6), new THREE.MeshLambertMaterial({ color: 0x68707d }));
+    yelmo.position.set(0, 0.68, 0);
+    grp.add(yelmo);
+
+    const lanza = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.75, 4), new THREE.MeshLambertMaterial({ color: 0x5a3e28 }));
+    lanza.position.set(0.16, 0.45, 0.08);
+    const punta = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.14, 4), new THREE.MeshLambertMaterial({ color: 0xd0d5de }));
+    punta.position.set(0.16, 0.85, 0.08);
+    grp.add(lanza, punta);
+  }
+
+  grp.userData = { tipo: 'agente', data: a };
+  return grp;
+}
+
+// ============================================================
+// Criaturas Míticas y Especies en 3D
+// ============================================================
+function actualizarCriaturasSnapshot() {
+  const activos = new Set();
+  criaturasVoladoras.length = 0;
+
+  for (const cr of (snap && snap.criaturas) || []) {
+    const key = 'c' + cr.i;
+    activos.add(key);
+    let c = cuerposCriatura.get(key);
+    if (!c) {
+      const grp = crearCriaturaDetallada(cr);
+      criaturasGroup.add(grp);
+      c = {
+        x: cr.x, y: cr.y, z: cr.y, dir: 1, paso: Math.random() * 10,
+        targetX: cr.tx !== undefined ? cr.tx : cr.x,
+        targetY: cr.ty !== undefined ? cr.ty : cr.y,
+        mesh: grp, data: cr
+      };
+      cuerposCriatura.set(key, c);
+    }
+    c.data = cr;
+    c.targetX = cr.tx !== undefined ? cr.tx : cr.x;
+    c.targetY = cr.ty !== undefined ? cr.ty : cr.y;
+
+    if (c.mesh.userData.esVolador) criaturasVoladoras.push(c);
+  }
+
+  for (const [key, c] of cuerposCriatura) {
+    if (!activos.has(key)) {
+      criaturasGroup.remove(c.mesh);
+      cuerposCriatura.delete(key);
+    }
+  }
+}
+
+function crearCriaturaDetallada(cr) {
+  const grp = new THREE.Group();
+  const spec = (snap && snap.especies && snap.especies[cr.e]) || {};
+  const col = COLOR_EFECTO[(spec.efecto || {}).sobre] || colorHeraldico(cr.e);
+  const esAcuatica = spec.conducta === 'acuatica';
+  const nombre = (cr.e || '').toLowerCase();
+  const esVolador = /fénix|fenix|dragón|dragon|águila|aguila|pájaro|pajaro|silfo|pegaso|espíritu|espiritu/.test(nombre);
+
+  grp.userData = { tipo: 'criatura', data: cr, esVolador, esAcuatica };
+
+  if (esAcuatica) {
+    // 1. Criatura Acuática (Pez místico, Leviatán)
+    const cuerpoPez = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.60, 6), new THREE.MeshLambertMaterial({ color: col }));
+    cuerpoPez.position.set(0, 0.16, 0);
+    cuerpoPez.rotation.x = Math.PI / 2;
+    const aleta1 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.03, 0.16), new THREE.MeshLambertMaterial({ color: col }));
+    aleta1.position.set(0, 0.16, 0.10);
+    grp.add(cuerpoPez, aleta1);
+  } else if (esVolador) {
+    // 2. Criatura Voladora (Fénix, Dragón, Pegaso con alas batientes)
+    const cuerpoV = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.44), new THREE.MeshLambertMaterial({ color: col }));
+    cuerpoV.position.set(0, 0.60, 0);
+    const cabezaV = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.28, 4), new THREE.MeshLambertMaterial({ color: col }));
+    cabezaV.position.set(0, 0.65, 0.28);
+    cabezaV.rotation.x = Math.PI / 2;
+
+    const alaMat = new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide });
+    const alaI = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.28), alaMat);
+    alaI.position.set(-0.32, 0.65, 0);
+    const alaD = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.28), alaMat);
+    alaD.position.set(0.32, 0.65, 0);
+
+    grp.add(cuerpoV, cabezaV, alaI, alaD);
+    grp.userData.alaIzq = alaI;
+    grp.userData.alaDer = alaD;
+  } else {
+    // 3. Criatura Terrestre Cuadrúpeda / Bestia Mítica
+    const cuerpoB = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.26), new THREE.MeshLambertMaterial({ color: col }));
+    cuerpoB.position.set(0, 0.26, 0);
+    const cabezaB = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.18, 0.20), new THREE.MeshLambertMaterial({ color: col }));
+    cabezaB.position.set(0, 0.36, 0.20);
+
+    // Cornamenta / Cresta
+    const cuerno = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.20, 4), new THREE.MeshLambertMaterial({ color: 0xd4af37 }));
+    cuerno.position.set(0, 0.52, 0.20);
+
+    const pataMat = new THREE.MeshLambertMaterial({ color: 0x363840 });
+    const pataGeo = new THREE.BoxGeometry(0.08, 0.18, 0.08);
+    for (const [px, pz] of [[-0.12, -0.10], [0.12, -0.10], [-0.12, 0.10], [0.12, 0.10]]) {
+      const pata = new THREE.Mesh(pataGeo, pataMat);
+      pata.position.set(px, 0.09, pz);
+      grp.add(pata);
+    }
+    grp.add(cuerpoB, cabezaB, cuerno);
+  }
+
+  return grp;
+}
+
+// ============================================================
+// Caravanas Comerciales
+// ============================================================
+function actualizarCaravanasSnapshot() {
+  const activos = new Set();
+  for (const car of (snap && snap.caravanas) || []) {
+    const key = 'car' + car.id;
+    activos.add(key);
+    let c = cuerposCaravana.get(key);
+    if (!c) {
+      const grp = crearCaravanaDetallada();
+      caravanasGroup.add(grp);
+      c = {
+        x: car.x, y: car.y, targetX: car.tx, targetY: car.ty,
+        mesh: grp, data: car
+      };
+      cuerposCaravana.set(key, c);
+    }
+    c.targetX = car.tx;
+    c.targetY = car.ty;
+  }
+
+  for (const [key, c] of cuerposCaravana) {
+    if (!activos.has(key)) {
+      caravanasGroup.remove(c.mesh);
+      cuerposCaravana.delete(key);
+    }
+  }
+}
+
+function crearCaravanaDetallada() {
+  const grp = new THREE.Group();
+
+  const carro = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.26, 0.58), new THREE.MeshLambertMaterial({ color: 0x764e2c }));
+  carro.position.set(0, 0.24, 0);
+
+  const toldo = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.24, 0.54, 8, 1, false, 0, Math.PI),
+    new THREE.MeshLambertMaterial({ color: 0xd9b764, side: THREE.DoubleSide })
+  );
+  toldo.position.set(0, 0.37, 0);
+  toldo.rotation.z = Math.PI / 2;
+
+  const ruedaGeo = new THREE.CylinderGeometry(0.10, 0.10, 0.04, 8);
+  const ruedaMat = new THREE.MeshLambertMaterial({ color: 0x3d2817 });
+  for (const [rx, rz] of [[-0.23, -0.18], [0.23, -0.18], [-0.23, 0.18], [0.23, 0.18]]) {
+    const rueda = new THREE.Mesh(ruedaGeo, ruedaMat);
+    rueda.position.set(rx, 0.10, rz);
+    rueda.rotation.z = Math.PI / 2;
+    grp.add(rueda);
+  }
+
+  const tiro = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.32), new THREE.MeshLambertMaterial({ color: 0x54361e }));
+  tiro.position.set(0, 0.18, 0.46);
+
+  grp.add(carro, toldo, tiro);
+  return grp;
+}
+
+// ============================================================
+// Astros Celestes y Atmósfera
+// ============================================================
+function crearAstros() {
+  const solGeo = new THREE.SphereGeometry(1.4, 16, 16);
+  const solMat = new THREE.MeshBasicMaterial({ color: 0xffeb60 });
+  solMesh = new THREE.Mesh(solGeo, solMat);
+  scene.add(solMesh);
+
+  const coronaGeo = new THREE.SphereGeometry(2.1, 12, 12);
+  const coronaMat = new THREE.MeshBasicMaterial({ color: 0xffa020, transparent: true, opacity: 0.35, side: THREE.BackSide });
+  solCoronaMesh = new THREE.Mesh(coronaGeo, coronaMat);
+  scene.add(solCoronaMesh);
+
+  const rayosGeo = new THREE.CylinderGeometry(0.1, 2.8, 4.2, 8, 1, true);
+  const rayosMat = new THREE.MeshBasicMaterial({ color: 0xffd040, transparent: true, opacity: 0.22, side: THREE.DoubleSide });
+  solRayosMesh = new THREE.Mesh(rayosGeo, rayosMat);
+  scene.add(solRayosMesh);
+
+  const lunaGeo = new THREE.SphereGeometry(1.0, 14, 14);
+  const lunaMat = new THREE.MeshBasicMaterial({ color: 0xd6e0f0 });
+  lunaMesh = new THREE.Mesh(lunaGeo, lunaMat);
+  scene.add(lunaMesh);
+
+  const lunaHaloGeo = new THREE.SphereGeometry(1.5, 10, 10);
+  const lunaHaloMat = new THREE.MeshBasicMaterial({ color: 0x6080b0, transparent: true, opacity: 0.28, side: THREE.BackSide });
+  lunaHaloMesh = new THREE.Mesh(lunaHaloGeo, lunaHaloMat);
+  scene.add(lunaHaloMesh);
+
+  const estGeo = new THREE.BufferGeometry();
+  const pos = [];
+  for (let i = 0; i < 220; i++) {
+    pos.push(
+      (Math.random() - 0.5) * 140,
+      20 + Math.random() * 40,
+      (Math.random() - 0.5) * 140
+    );
+  }
+  estGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const estMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.18, transparent: true, opacity: 0.88 });
+  estrellasMesh = new THREE.Points(estGeo, estMat);
+  scene.add(estrellasMesh);
+}
+
+function actualizarCielo() {
+  const hora = (snap && snap.hora_dia !== undefined) ? snap.hora_dia : 12;
+  const cx = (ancho || 64) / 2, cz = (alto || 40) / 2;
+  const radioOrbita = 50;
+
+  const angulo = ((hora - 6) / 24) * Math.PI * 2;
+  const sunX = cx + Math.cos(angulo) * radioOrbita;
+  const sunY = Math.sin(angulo) * radioOrbita;
+  const sunZ = cz + Math.sin(angulo * 0.5) * 16;
+
+  solMesh.position.set(sunX, Math.max(-12, sunY), sunZ);
+  solCoronaMesh.position.copy(solMesh.position);
+  solRayosMesh.position.copy(solMesh.position);
+  sunLight.position.set(sunX, Math.max(6, sunY), sunZ);
+
+  const moonX = cx - Math.cos(angulo) * radioOrbita;
+  const moonY = -Math.sin(angulo) * radioOrbita;
+  const moonZ = cz - Math.sin(angulo * 0.5) * 16;
+  lunaMesh.position.set(moonX, Math.max(-12, moonY), moonZ);
+  lunaHaloMesh.position.copy(lunaMesh.position);
+  moonLight.position.set(moonX, Math.max(6, moonY), moonZ);
+
+  const esNoche = hora >= 20 || hora < 5;
+  const esAmanecer = hora >= 5 && hora < 8;
+  const esAtardecer = hora >= 17 && hora < 20;
+
+  if (esNoche) {
+    scene.background.setHex(0x03050c);
+    scene.fog.color.setHex(0x03050c);
+    ambientLight.color.setHex(0x38486e);
+    ambientLight.intensity = 0.40;
+    sunLight.intensity = 0.0;
+    moonLight.intensity = 0.55;
+    solMesh.visible = false;
+    solCoronaMesh.visible = false;
+    solRayosMesh.visible = false;
+    lunaMesh.visible = true;
+    lunaHaloMesh.visible = true;
+    estrellasMesh.visible = true;
+  } else if (esAmanecer) {
+    scene.background.setHex(0x24141e);
+    scene.fog.color.setHex(0x24141e);
+    ambientLight.color.setHex(0xeb9460);
+    ambientLight.intensity = 0.80;
+    sunLight.intensity = 0.90;
+    moonLight.intensity = 0.0;
+    solMesh.visible = true;
+    solCoronaMesh.visible = true;
+    solRayosMesh.visible = true;
+    lunaMesh.visible = false;
+    lunaHaloMesh.visible = false;
+    estrellasMesh.visible = false;
+  } else if (esAtardecer) {
+    scene.background.setHex(0x28101a);
+    scene.fog.color.setHex(0x28101a);
+    ambientLight.color.setHex(0xe06644);
+    ambientLight.intensity = 0.75;
+    sunLight.intensity = 0.85;
+    moonLight.intensity = 0.0;
+    solMesh.visible = true;
+    solCoronaMesh.visible = true;
+    solRayosMesh.visible = true;
+    lunaMesh.visible = false;
+    lunaHaloMesh.visible = false;
+    estrellasMesh.visible = false;
+  } else {
+    scene.background.setHex(0x081224);
+    scene.fog.color.setHex(0x081224);
+    ambientLight.color.setHex(0xf0f6ff);
+    ambientLight.intensity = 1.0;
+    sunLight.intensity = 1.25;
+    moonLight.intensity = 0.0;
+    solMesh.visible = true;
+    solCoronaMesh.visible = true;
+    solRayosMesh.visible = true;
+    lunaMesh.visible = false;
+    lunaHaloMesh.visible = false;
+    estrellasMesh.visible = false;
+  }
+}
+
+// ============================================================
+// Partículas Climáticas
+// ============================================================
+function actualizarClima() {
+  const clima = (snap && snap.clima) || 'despejado';
+  if (clima === 'despejado' || clima === 'nublado' || clima === 'calor') {
+    if (particulasClima) { scene.remove(particulasClima); particulasClima = null; }
+    return;
+  }
+
+  const count = clima === 'tormenta' ? 650 : clima === 'lluvia' ? 420 : clima === 'helada' ? 320 : 220;
+  const esNieve = clima === 'helada';
+
+  if (!particulasClima || particulasClima.userData.clima !== clima) {
+    if (particulasClima) scene.remove(particulasClima);
+    const geo = new THREE.BufferGeometry();
+    const pos = [], vel = [];
+    const cx = (ancho || 64) / 2, cz = (alto || 40) / 2;
+    for (let i = 0; i < count; i++) {
+      pos.push(
+        (Math.random() - 0.5) * (ancho || 64) * 1.4 + cx,
+        2 + Math.random() * 20,
+        (Math.random() - 0.5) * (alto || 40) * 1.4 + cz
+      );
+      vel.push(
+        (Math.random() - 0.5) * 0.04,
+        esNieve ? -0.04 - Math.random() * 0.03 : -0.24 - Math.random() * 0.12,
+        (Math.random() - 0.5) * 0.04
+      );
+    }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({
+      color: esNieve ? 0xffffff : 0x90c0f0,
+      size: esNieve ? 0.18 : 0.12,
+      transparent: true,
+      opacity: clima === 'tormenta' ? 0.88 : 0.68
+    });
+    particulasClima = new THREE.Points(geo, mat);
+    particulasClima.userData = { clima, vel, count };
+    scene.add(particulasClima);
+  }
+}
+
+// ============================================================
+// Tooltip con Raycasting
+// ============================================================
+let ultimoRaycast = 0;
+function actualizarTooltip(e) {
+  if (!tooltipEl || !snap) return;
+  const ahora = performance.now();
+  if (ahora - ultimoRaycast < 100) return;
+  ultimoRaycast = ahora;
+
+  raycaster.setFromCamera(mouse, camera);
+  const intersects = raycaster.intersectObjects(scene.children, true);
+  let entidad = null;
+  for (const hit of intersects) {
+    let obj = hit.object;
+    while (obj && !obj.userData?.tipo) obj = obj.parent;
+    if (obj && obj.userData?.tipo) { entidad = obj.userData; break; }
+  }
+
+  if (!entidad) {
+    tooltipEl.style.opacity = 0;
+    return;
+  }
+
+  let html = '';
+  if (entidad.tipo === 'edificio') {
+    const ed = entidad.data;
+    const edad = Math.floor(Math.max(0, (snap.tick - (ed.k || 0)) / 24));
+    html = '<div class="tt-titulo">🏛️ ' + ed.t.toUpperCase() + '</div><div class="tt-dato">Posición: (' + ed.x + ', ' + ed.y + ') · Edad: ' + edad + ' años</div>';
+  } else if (entidad.tipo === 'agente') {
+    const a = entidad.data;
+    html = '<div class="tt-titulo">👤 ' + (a.n || 'Habitante') + '</div><div class="tt-dato">Oficio: <b>' + (a.o || 'ninguno') + '</b>' + (a.a ? ' · ' + a.a : '') + (a.j ? ' 👑 Líder' : '') + (a.g ? ' · ' + a.g : '') + '</div><div class="tt-dato">Energía: ' + (a.e || 100) + '%</div>';
+  } else if (entidad.tipo === 'criatura') {
+    const cr = entidad.data;
+    html = '<div class="tt-titulo">🐾 ' + cr.e.toUpperCase() + '</div><div class="tt-dato">ID: #' + cr.i + '</div>';
+  }
+
+  tooltipEl.innerHTML = html;
+  tooltipEl.style.left = Math.min(e.clientX + 14, window.innerWidth - 240) + 'px';
+  tooltipEl.style.top = Math.min(e.clientY + 14, window.innerHeight - 90) + 'px';
+  tooltipEl.style.opacity = 1;
+}
+
+// ============================================================
+// Bucle de Animación a 60 FPS
+// ============================================================
+let frameIndex = 0;
+const projVector = new THREE.Vector3();
+
+function animate(time) {
+  requestAnimationFrame(animate);
+  frameIndex++;
+  const deltaMs = time - lastFrameTime;
+  lastFrameTime = time;
+  const dt = Math.min(deltaMs / 1000, 0.05) || 0.016;
+  animTime = time * 0.001;
+
+  // 1. Suavizado de Cámara Orbital
+  const lerp = 1 - Math.exp(-dt * 8);
+  camTheta += (camThetaGoal - camTheta) * lerp;
+  camPhi += (camPhiGoal - camPhi) * lerp;
+  camDist += (camDistGoal - camDist) * lerp;
+  camTarget.lerp(camTargetGoal, lerp);
+  actualizarPosCamara();
+
+  // 2. Animaciones continuas de Edificios
+  for (const aspas of aspasMolinos) {
+    aspas.rotation.z -= dt * 2.5;
+  }
+  for (const rueda of ruedasAgua) {
+    rueda.rotation.x += dt * 3.0;
+  }
+  for (const barco of barcosPuerto) {
+    barco.rotation.z = Math.sin(animTime * 2.0) * 0.08;
+    barco.position.y = 0.18 + Math.sin(animTime * 2.5) * 0.02;
+  }
+  for (const halo of halosDivinos) {
+    halo.position.y = 1.85 + Math.sin(animTime * 2.2) * 0.08;
+    halo.rotation.z += dt * 1.2;
+  }
+  for (const bandera of banderasOndeantes) {
+    bandera.rotation.y = Math.sin(animTime * 4.0) * 0.25;
+  }
+  for (const cr of cristalesFlotantes) {
+    cr.rotation.y += dt * 1.5;
+    cr.rotation.x = Math.sin(animTime * 2) * 0.2;
+    cr.position.y = 0.85 + Math.sin(animTime * 2.5) * 0.08;
+  }
+  for (const an of anillosResonancia) {
+    an.rotation.z += dt * 2.0;
+  }
+
+  // 3. Pulsación del Sol
+  if (solCoronaMesh && solCoronaMesh.visible) {
+    const escala = 1.0 + Math.sin(animTime * 3) * 0.08;
+    solCoronaMesh.scale.set(escala, escala, escala);
+    if (solRayosMesh) solRayosMesh.rotation.z += dt * 0.4;
+  }
+
+  // 4. Movimiento de Aldeanos con paso cinético
+  for (const [key, c] of cuerpos) {
+    const a = c.data;
+    let destX = a.x, destY = a.y;
+
+    if (a.r && a.r.length > 0) {
+      if (c.wp === undefined || c.wp >= a.r.length) c.wp = 0;
+      const w0 = a.r[c.wp];
+      if (Math.hypot(w0[0] - c.x, w0[1] - c.y) < 0.40 && c.wp < a.r.length - 1) c.wp++;
+      const target = a.r[Math.min(c.wp, a.r.length - 1)];
+      destX = target[0]; destY = target[1];
+    } else if (c.targetX !== undefined && c.targetY !== undefined) {
+      destX = c.targetX; destY = c.targetY;
+    }
+
+    const dx = destX - c.x, dy = destY - c.y;
+    const dist = Math.hypot(dx, dy);
+    const vel = Math.max(1.8, Math.min(3.8, (a.e || 100) / 28));
+
+    if (dist > 0.04) {
+      const paso = Math.min(dist, vel * dt);
+      c.x += (dx / dist) * paso;
+      c.y += (dy / dist) * paso;
+      c.paso += paso * 6;
+      c.mesh.rotation.y = Math.atan2(dx, dy);
+    } else {
+      c.paso += dt * 1.5;
+    }
+
+    const ix = Math.floor(Math.max(0, Math.min((ancho || 64) - 1, c.x)));
+    const iy = Math.floor(Math.max(0, Math.min((alto || 40) - 1, c.y)));
+    const baseH = ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO];
+    const bob = Math.abs(Math.sin(c.paso)) * 0.06;
+    c.mesh.position.set(c.x, baseH + bob, c.y);
+  }
+
+  // 5. Movimiento de Criaturas (Nadar / Volar / Caminar)
+  for (const [key, c] of cuerposCriatura) {
+    const cr = c.data;
+    const dx = c.targetX - c.x, dy = c.targetY - c.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.05) {
+      const paso = Math.min(dist, 2.0 * dt);
+      c.x += (dx / dist) * paso;
+      c.y += (dy / dist) * paso;
+      c.paso += paso * 5;
+      c.mesh.rotation.y = Math.atan2(dx, dy);
+    }
+    const ix = Math.floor(Math.max(0, Math.min((ancho || 64) - 1, c.x)));
+    const iy = Math.floor(Math.max(0, Math.min((alto || 40) - 1, c.y)));
+    const baseH = ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO];
+
+    if (c.mesh.userData.esVolador) {
+      // Vuelo suave con aleteo
+      c.mesh.position.set(c.x, baseH + 1.6 + Math.sin(animTime * 3 + cr.i) * 0.25, c.y);
+      if (c.mesh.userData.alaIzq && c.mesh.userData.alaDer) {
+        const aleteo = Math.sin(animTime * 9 + cr.i) * 0.45;
+        c.mesh.userData.alaIzq.rotation.z = aleteo;
+        c.mesh.userData.alaDer.rotation.z = -aleteo;
+      }
+    } else if (c.mesh.userData.esAcuatica) {
+      // Natación ondulante
+      c.mesh.position.set(c.x, 0.12 + Math.sin(animTime * 3 + cr.i) * 0.04, c.y);
+      c.mesh.rotation.z = Math.sin(animTime * 4 + cr.i) * 0.12;
+    } else {
+      // Caminata terrestre
+      c.mesh.position.set(c.x, baseH + Math.abs(Math.sin(c.paso || 0)) * 0.05, c.y);
+    }
+  }
+
+  // 6. Caravanas de Comercio
+  for (const [key, c] of cuerposCaravana) {
+    const dx = c.targetX - c.x, dy = c.targetY - c.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.04) {
+      const paso = Math.min(dist, 1.6 * dt);
+      c.x += (dx / dist) * paso;
+      c.y += (dy / dist) * paso;
+      c.mesh.rotation.y = Math.atan2(dx, dy);
+    }
+    const ix = Math.floor(Math.max(0, Math.min((ancho || 64) - 1, c.x)));
+    const iy = Math.floor(Math.max(0, Math.min((alto || 40) - 1, c.y)));
+    const baseH = ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO];
+    c.mesh.position.set(c.x, baseH + 0.02, c.y);
+  }
+
+  // 7. Oleaje Oceánico
+  if (meshAgua && frameIndex % 2 === 0) {
+    const dummy = new THREE.Object3D();
+    let idx = 0;
+    const t = animTime;
+    for (let y = 0; y < alto; y++) {
+      for (let x = 0; x < ancho; x++) {
+        if (mapa[y][x] !== AGUA) continue;
+        const onda = Math.sin(t * 2.2 + x * 0.6 + y * 0.4) * 0.035;
+        dummy.position.set(x, 0.12 + onda, y);
+        dummy.scale.set(1, 0.24, 1);
+        dummy.updateMatrix();
+        meshAgua.setMatrixAt(idx, dummy.matrix);
+        idx++;
+      }
+    }
+    meshAgua.instanceMatrix.needsUpdate = true;
+  }
+
+  // 8. Partículas Climáticas
+  if (particulasClima) {
+    const pos = particulasClima.geometry.attributes.position.array;
+    const vel = particulasClima.userData.vel;
+    const count = particulasClima.userData.count;
+    const cx = (ancho || 64) / 2, cz = (alto || 40) / 2;
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] += vel[i * 3];
+      pos[i * 3 + 1] += vel[i * 3 + 1];
+      pos[i * 3 + 2] += vel[i * 3 + 2];
+      if (pos[i * 3 + 1] < 0.2) {
+        pos[i * 3] = (Math.random() - 0.5) * (ancho || 64) * 1.4 + cx;
+        pos[i * 3 + 1] = 16 + Math.random() * 6;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * (alto || 40) * 1.4 + cz;
+      }
+    }
+    particulasClima.geometry.attributes.position.needsUpdate = true;
+  }
+
+  // 9. Proyección de Etiquetas 3D de Ciudades
+  if (etiquetasCiudadesEl && snap && snap.lugares) {
+    if (!mostrarCiudades) {
+      etiquetasCiudadesEl.style.display = 'none';
+    } else {
+      etiquetasCiudadesEl.style.display = 'block';
+      const ciudades = snap.lugares.filter(l => l.ciudad && !l.caida);
+      const rect = renderer.domElement.getBoundingClientRect();
+
+      while (etiquetasCiudadesEl.children.length < ciudades.length) {
+        const div = document.createElement('div');
+        div.className = 'etiqueta-ciudad';
+        etiquetasCiudadesEl.appendChild(div);
+      }
+      while (etiquetasCiudadesEl.children.length > ciudades.length) {
+        etiquetasCiudadesEl.removeChild(etiquetasCiudadesEl.lastChild);
+      }
+
+      for (let i = 0; i < ciudades.length; i++) {
+        const l = ciudades[i];
+        const el = etiquetasCiudadesEl.children[i];
+        const sueloH = ALTURA_SUELO[mapa?.[l.y]?.[l.x] ?? PASTO] + 2.3;
+        projVector.set(l.x, sueloH, l.y);
+        projVector.project(camera);
+
+        const sx = ((projVector.x + 1) / 2) * rect.width;
+        const sy = ((-projVector.y + 1) / 2) * rect.height;
+
+        const obras = l.obras || 0;
+        const colHeralHex = '#' + colorHeraldico(l.nombre).toString(16).padStart(6, '0');
+        const esMetropoli = obras > 35;
+        const rango = esMetropoli ? '👑 METRÓPOLI' : obras > 15 ? '🏰 CIUDAD' : '🏡 VILLA';
+
+        el.className = 'etiqueta-ciudad ' + (esMetropoli ? 'metropoli' : (obras > 15 ? 'ciudad' : 'villa'));
+        el.style.borderColor = colHeralHex;
+        el.innerHTML = '<div class="nombre-ciu" style="color:' + (esMetropoli ? '#e8b64c' : '#d7dde8') + '">' + (esMetropoli ? '👑 ' : '') + l.nombre + '</div><div class="sub-ciu">' + rango + ' · ' + obras + ' OBRAS</div>';
+        el.style.left = sx + 'px';
+        el.style.top = sy + 'px';
+        el.style.display = (projVector.z > 0 && projVector.z < 1) ? 'block' : 'none';
+      }
+    }
+  }
+
+  // 10. Render
+  renderer.render(scene, camera);
+}
