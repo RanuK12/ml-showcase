@@ -186,6 +186,11 @@ class TelegramHub:
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (time.time(), tick, anio, categoria, importancia, titular[:180], cuerpo[:1400], estado, detalle[:200]),
             )
+            # Podar automáticamente log antiguo para evitar crecimiento innecesario
+            self.store._con.execute(
+                "DELETE FROM telegram_log WHERE id NOT IN "
+                "(SELECT id FROM telegram_log ORDER BY id DESC LIMIT 300)"
+            )
             self.store._con.commit()
             return int(cur.lastrowid)
 
@@ -257,8 +262,9 @@ class TelegramHub:
         """Evalúa si un evento merece ir a Telegram; lo registra y despacha si pasa filtros."""
         imp = int(ev.get("importancia", 50))
         dom = str(ev.get("dominio") or self._categoria_desde_tipo(ev.get("tipo", "")))
-        # Solo loguear candidatos relevantes (>= 65) para mantener limpia la vista Telegram
-        if imp < 65:
+        # Solo loguear candidatos cercanos al umbral para mantener limpia la bitácora
+        piso_log = max(65, self.min_importancia - 10)
+        if imp < piso_log:
             return None
 
         titular = str(ev.get("titular") or ev.get("nombre") or ev.get("tipo", "Suceso"))
@@ -277,7 +283,7 @@ class TelegramHub:
         ahora = time.time()
         with self._lock:
             en_cooldown = self._ultimo_envio_ts and (ahora - self._ultimo_envio_ts) < self.cooldown_sec
-            if en_cooldown and imp < 92:  # >=92 (extinción/era/cometa épico) saltea cooldown
+            if en_cooldown and imp < 95:  # solo extinción/cataclismo supremo (>=95) saltea cooldown
                 lid = self._registrar_log(tick, anio, dom, imp, titular, cuerpo, "omitido_cooldown", "anti-spam activo")
                 return {"id": lid, "estado": "omitido_cooldown"}
             self._ultimo_envio_ts = ahora

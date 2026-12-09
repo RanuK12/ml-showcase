@@ -10,6 +10,7 @@ El mundo no se limita a un catálogo cerrado:
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from typing import Any
@@ -43,6 +44,20 @@ _SOBRE_TODOS = [
     "felicidad", "fe", "energia", "conocimiento", "salud",
     "caos", "estabilidad", "cultura", "fecundidad",
 ]
+
+
+def _limpiar_nombre_evento(nombre: str, max_len: int = 44) -> str:
+    """Quita placeholders literales, paréntesis repetidos y recorta en borde de palabra."""
+    s = re.sub(r"\{[a-z_]+\}", "", str(nombre or ""), flags=re.I)
+    s = re.sub(r"\s*\([^)]*\)", "", s)
+    s = " ".join(s.split()).strip(" ,;:-")
+    if len(s) > max_len:
+        partes = s[:max_len].split(" ")[:-1] or [s[:max_len]]
+    else:
+        partes = s.split(" ")
+    while len(partes) > 1 and partes[-1].lower() in ("de", "del", "en", "la", "el", "los", "las", "un", "una", "y", "con", "por"):
+        partes.pop()
+    return " ".join(partes).strip(" ,;:-")
 
 _ESQUEMA_BLUEPRINT_LLM = {
     "type": "object",
@@ -241,9 +256,11 @@ class EventGenesisEngine:
         otros = [b for b in lista if b.dominio != a.dominio] or lista
         b = rng.choice(otros)
 
-        pal_a = [p for p in a.nombre.split() if len(p) > 2] or [a.nombre]
-        pal_b = [p for p in b.nombre.split() if len(p) > 2] or [b.nombre]
-        nombre = f"{pal_a[0]} {rng.choice(_ADJETIVOS_MUTACION)} de {pal_b[-1]}"[:54]
+        base_a = _limpiar_nombre_evento(a.nombre, 34)
+        base_b = _limpiar_nombre_evento(b.nombre, 34)
+        pal_a = [p for p in re.findall(r"[A-Za-zÁÉÍÓÚáéíóúÑñüÜ]+", base_a) if len(p) > 2] or ["Prodigio"]
+        pal_b = [p for p in re.findall(r"[A-Za-zÁÉÍÓÚáéíóúÑñüÜ]+", base_b) if len(p) > 2] or ["Horizonte"]
+        nombre = _limpiar_nombre_evento(f"{pal_a[0]} {rng.choice(_ADJETIVOS_MUTACION)} de {pal_b[-1]}", 52)
         dominio = rng.choice([a.dominio, b.dominio])
         # Mezclar lógicas: si uno es absurdo o cósmico, el hijo hereda rareza
         logicas = [a.logica, b.logica]
@@ -258,17 +275,17 @@ class EventGenesisEngine:
         if rng.random() < 0.55:
             efectos.append({
                 "sobre": rng.choice(_SOBRE_TODOS),
-                "signo": rng.choice([1, 1, -1]),
+                "signo": rng.choice([1, -1]),
                 "fuerza": rng.randint(1, 2),
             })
         dom_meta = DOMINIOS[dominio]
         bp_id = f"gen_cruce_{anio}_{rng.randrange(1000, 9999)}"
         plantillas = [
-            f"Un fenómeno híbrido inédito —{nombre}— brota en {{ciudad}}, combinando rastros de {a.nombre.lower()} con {b.nombre.lower()}; {{faccion}} intenta comprender sus efectos.",
+            f"Un fenómeno híbrido inédito —{nombre}— brota en {{ciudad}}, combinando rastros de {base_a.lower()} con {base_b.lower()}; {{faccion}} intenta comprender sus efectos.",
             f"Contra todo pronóstico, {{ciudad}} presencia el primer caso registrado de «{nombre}»; {{agente}} documenta cómo altera la vida cotidiana.",
         ]
         titulares = [
-            f"Nace un fenómeno inédito: {nombre} en {{ciudad}}",
+            f"Fenómeno inédito: {nombre} en {{ciudad}}",
             f"{nombre} sorprende a {{ciudad}}",
         ]
         return EventBlueprint(
@@ -277,7 +294,7 @@ class EventGenesisEngine:
             dominio=dominio,
             logica=logica,
             peso=1.25,
-            importancia=min(94, max(a.importancia, b.importancia, 70) + rng.randint(0, 8)),
+            importancia=min(84, max(68, int((a.importancia + b.importancia) * 0.5) + rng.randint(-2, 4))),
             color=dom_meta["color"],
             icono=dom_meta["icono"],
             vector_tipo=dom_meta["vector"],
@@ -296,7 +313,8 @@ class EventGenesisEngine:
     ) -> EventBlueprint:
         padre = rng.choice(lista)
         adj = rng.choice(_ADJETIVOS_MUTACION)
-        nombre = f"{padre.nombre[:36]} ({adj})"
+        base_padre = _limpiar_nombre_evento(padre.nombre, 34) or "Fenómeno"
+        nombre = f"{base_padre} ({adj})"
         escala_logica = ["logica", "extranha", "absurda", "cosmica"]
         idx = escala_logica.index(padre.logica) if padre.logica in escala_logica else 0
         nueva_logica = escala_logica[(idx + rng.choice([1, 1, 2])) % len(escala_logica)]
@@ -315,7 +333,7 @@ class EventGenesisEngine:
 
         bp_id = f"gen_mut_{anio}_{rng.randrange(1000, 9999)}"
         plantillas = [
-            f"Una variante mutada de {padre.nombre.lower()} —bautizada «{nombre}»— irrumpe en {{ciudad}} con consecuencias que nadie había previsto.",
+            f"Una variante mutada de {base_padre.lower()} —bautizada «{nombre}»— irrumpe en {{ciudad}} con consecuencias que nadie había previsto.",
             f"El mundo reescribe sus propias reglas en {{ciudad}}: aparece «{nombre}», obligando a {{faccion}} a improvisar sobre la marcha.",
         ]
         return EventBlueprint(
@@ -324,7 +342,7 @@ class EventGenesisEngine:
             dominio=dom,
             logica=nueva_logica,
             peso=1.2,
-            importancia=min(93, padre.importancia + rng.randint(3, 12)),
+            importancia=min(85, max(68, padre.importancia + rng.randint(-2, 5))),
             color=dom_meta["color"],
             icono=dom_meta["icono"],
             vector_tipo=dom_meta["vector"],
@@ -368,7 +386,7 @@ class EventGenesisEngine:
             dominio=dom,
             logica=logica,
             peso=1.3,
-            importancia=rng.randint(72, 88),
+            importancia=rng.randint(70, 84),
             color=dom_meta["color"],
             icono=dom_meta["icono"],
             vector_tipo=dom_meta["vector"],

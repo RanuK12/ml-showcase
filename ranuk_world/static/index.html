@@ -52,43 +52,43 @@
   /* Top Glass HUD */
   #hud {
     position: absolute; top: 10px; left: 12px; right: 12px; z-index: 30;
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 7px 14px; border-radius: 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 11px; border-radius: 14px;
     background: var(--glass); border: 1px solid var(--borde-oro);
     backdrop-filter: blur(14px) saturate(1.25);
     box-shadow: 0 10px 30px rgba(0,0,0,0.42);
   }
-  .era-block { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .era-block { display: flex; align-items: center; gap: 8px; flex-shrink: 0; max-width: 175px; }
   .brand-dot {
-    width: 10px; height: 10px; border-radius: 50%; background: var(--oro);
+    width: 9px; height: 9px; border-radius: 50%; background: var(--oro);
     box-shadow: 0 0 12px var(--oro); flex-shrink: 0;
   }
   #era {
-    font: 700 12.5px/1.1 var(--font-display); color: var(--oro);
+    font: 700 12px/1.1 var(--font-display); color: var(--oro);
     letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap;
-    max-width: 190px; overflow: hidden; text-overflow: ellipsis;
+    max-width: 155px; overflow: hidden; text-overflow: ellipsis;
   }
-  #anio { font: 600 10.5px var(--font-mono); color: var(--dim); white-space: nowrap; }
+  #anio { font: 600 10px var(--font-mono); color: var(--dim); white-space: nowrap; }
 
-  #hud-stats { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  #hud-stats { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1; justify-content: center; }
   #hud-stats::-webkit-scrollbar { display: none; }
   .pill {
     display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
-    padding: 3px 7px; border-radius: 999px; font-size: 10.5px; color: var(--dim);
+    padding: 3px 6px; border-radius: 999px; font-size: 10px; color: var(--dim);
     background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.06);
   }
-  .pill b { font: 700 10.5px var(--font-mono); color: var(--txt); }
+  .pill b { font: 700 10px var(--font-mono); color: var(--txt); }
   .pill.oro b { color: var(--oro); }
   .pill.verde b { color: var(--verde); }
   .pill.violeta b { color: var(--violeta); }
   .pill.celeste b { color: var(--celeste); }
 
-  .hud-links { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .hud-links { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
   .nav-chip {
-    text-decoration: none; color: var(--dim); font: 600 11px var(--font-display);
-    padding: 5px 10px; border-radius: 999px; border: 1px solid var(--borde);
+    text-decoration: none; color: var(--dim); font: 600 10.5px var(--font-display);
+    padding: 4px 8px; border-radius: 999px; border: 1px solid var(--borde);
     background: rgba(255,255,255,0.04); transition: all 0.15s; cursor: pointer;
-    display: inline-flex; align-items: center; gap: 4px;
+    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
   }
   .nav-chip:hover { color: var(--txt); border-color: var(--borde-oro); background: rgba(232,184,86,0.12); }
   .nav-chip.activo { color: #161006; background: var(--oro); border-color: var(--oro); font-weight: 700; }
@@ -154,7 +154,7 @@
   }
   .btn {
     background: transparent; border: 1px solid transparent; color: var(--dim);
-    font: 600 10.5px var(--font-display); padding: 4px 8px; border-radius: 999px;
+    font: 600 10px var(--font-display); padding: 3.5px 6.5px; border-radius: 999px;
     cursor: pointer; transition: all 0.14s; white-space: nowrap;
   }
   .btn:hover { color: var(--txt); background: rgba(255,255,255,0.08); }
@@ -443,7 +443,7 @@
       <div class="ctrl-group">
         <button class="btn violeta" onclick="dispararEvento({})" title="Disparar evento aleatorio ya">🎲 Evento</button>
         <button class="btn rosa" onclick="dispararEvento({absurdo:true})" title="Evento absurdo o paradójico">🐐 Absurdo</button>
-        <button class="btn celeste" id="btn-ia-invent" onclick="inventarConIA({})" title="Usar el Cerebro IA (Gemini/Groq/Ollama) para inventar un evento único ahora">✨ IA Inventar</button>
+        <button class="btn celeste" id="btn-ia-invent" onclick="inventarConIA({})" title="Usar el Cerebro IA (Gemini/Groq/Ollama) para inventar un evento único ahora">✨ IA</button>
       </div>
     </div>
     <div id="reloj">—</div>
@@ -672,8 +672,8 @@
 </aside>
 
 <script type="module">
-import { MotorVectorial } from '/js/mundo_vector.js?v=42';
-import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=42';
+import { MotorVectorial } from '/js/mundo_vector.js?v=43';
+import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=43';
 
 const $ = (id) => document.getElementById(id);
 let ultimoSnap = null;
@@ -686,6 +686,14 @@ let ctxData = null;
 
 function esc(s) {
   return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function truncar(s, max = 140) {
+  const txt = String(s ?? '').trim();
+  if (txt.length <= max) return txt;
+  const cut = txt.slice(0, max);
+  const idx = cut.lastIndexOf(' ');
+  return (idx > max * 0.45 ? cut.slice(0, idx) : cut).replace(/[,;:\-]+$/, '') + '…';
 }
 
 function mostrarToast(msg, ms = 3200) {
@@ -701,7 +709,7 @@ const motor = new MotorVectorial($('lienzo'), {
   onConnection(vivo, full) {
     const el = $('estado-conn');
     el.classList.toggle('vivo', vivo);
-    $('estado-txt').textContent = vivo ? 'mundo vivo' : 'reconectando';
+    $('estado-txt').textContent = vivo ? 'vivo' : 'off';
     if (full?.dominios) dominiosMeta = full.dominios;
     if (full?.tick_segundos !== undefined) marcarRitmoDesdeSegs(full.tick_segundos);
     if (full?.telegram) pintarEstadoTG(full.telegram);
@@ -999,12 +1007,19 @@ window.ctxAccion = async (tipo) => {
 
 // ---------- HUD, Crónica, Mundo, Quantum ----------
 
+function fmtCompact(n) {
+  const v = Math.round(Number(n) || 0);
+  if (Math.abs(v) >= 100000) return Math.round(v / 1000) + 'k';
+  if (Math.abs(v) >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+  return String(v);
+}
+
 function pintarHUD(s) {
   $('era').textContent = s.era || 'Primera Edad';
-  $('anio').textContent = `Año ${s.anio} · Civ ${s.civilizacion || 1}ª · ${s.arquetipo_mapa || 'isla'}`;
+  $('anio').textContent = `Año ${s.anio} · Civ ${s.civilizacion || 1}ª`;
   $('s-pob').textContent = `${s.poblacion}/${s.techo_poblacion || '?'}`;
-  $('s-oro').textContent = Math.round((s.recursos || {}).oro || 0);
-  $('s-com').textContent = Math.round(s.comida || 0);
+  $('s-oro').textContent = fmtCompact((s.recursos || {}).oro || 0);
+  $('s-com').textContent = fmtCompact(s.comida || 0);
   $('s-fel').textContent = Math.round(s.felicidad || 0) + '%';
   $('s-fe').textContent = Math.round(s.devocion || 0) + '%';
   $('s-sab').textContent = Math.round(s.indice_saber || 0) + '%';
@@ -1023,7 +1038,7 @@ function pintarHUD(s) {
   const hora = s.hora_dia ?? 12;
   const icC = { despejado:'☀️', nublado:'☁️', lluvia:'🌧', tormenta:'⛈', niebla:'🌫', calor:'🔥', helada:'❄️', viento:'🍃', aurora:'🌌' }[s.clima] || '☀️';
   const icH = (hora >= 20 || hora < 6) ? '🌙' : (hora < 8 ? '🌅' : (hora >= 18 ? '🌇' : '🌤'));
-  $('reloj').textContent = `${icC} ${s.clima} ${icH} · Año ${s.anio} · Día ${s.tick}`;
+  $('reloj').textContent = `${icC} ${s.clima} ${icH} · Año ${s.anio}`;
 }
 
 function revisarFlash(s) {
@@ -1036,8 +1051,8 @@ function revisarFlash(s) {
     ultimoFlashId = fid;
     const col = (dominiosMeta[ev.dominio] || {}).color || '#e8b856';
     $('flash-icon').innerHTML = iconoDominioSVG(ev.dominio || 'historia', col, 24);
-    $('flash-title').textContent = ev.titular || ev.tipo;
-    $('flash-sub').textContent = (ev.texto || '').slice(0, 110);
+    $('flash-title').textContent = truncar(ev.titular || ev.tipo, 80);
+    $('flash-sub').textContent = truncar(ev.texto || '', 120);
     $('flash-card').style.borderColor = col;
     $('flash-banner').classList.add('visible');
     clearTimeout(window._ft);
@@ -1060,7 +1075,7 @@ function pintarArcosYBlueprints(s) {
         <span class="badge badge-${esc(a.logica || 'logica')}">${a.etapa}/${a.max_etapas}</span>
       </div>
       <div class="prog-bar"><div class="prog-fill" style="width:${pct}%;background:${esc(a.color || '#9b7dff')}"></div></div>
-      <div style="font-size:11px;color:var(--dim)">${esc(ult.slice(0, 125))}</div>
+      <div style="font-size:11px;color:var(--dim)">${esc(truncar(ult, 130))}</div>
     </div>`;
   }).join('') : '<div class="card" style="color:var(--dim);font-size:11px">Sin arcos activos; podés esperar al azar o tocar «Iniciar Arco».</div>';
 
@@ -1230,7 +1245,7 @@ window.inventarConIA = async (opts = {}) => {
   } catch (_) {
     mostrarToast('⚠️ No se pudo invocar IA ahora');
   } finally {
-    if (btn) btn.textContent = '✨ IA Inventar';
+    if (btn) btn.textContent = '✨ IA';
   }
 };
 
@@ -1282,8 +1297,8 @@ async function cargarTelegramFeed() {
           <span style="font:600 10px var(--font-mono);color:#7bd2ff">${esc(m.categoria)} · ★${m.importancia} · Año ${m.anio}</span>
           <span class="badge badge-${m.estado === 'enviado' || m.estado === 'simulado' ? 'logica' : 'extranha'}">${esc(m.estado)} · ${hora}</span>
         </div>
-        <div style="font:700 12px var(--font-display);margin:3px 0 2px">${esc(m.titular)}</div>
-        <div style="font-size:11px;color:#b8c5dc">${esc(String(m.cuerpo || '').replace(/<[^>]+>/g, '').slice(0, 170))}</div>
+        <div style="font:700 12px var(--font-display);margin:3px 0 2px">${esc(truncar(m.titular, 90))}</div>
+        <div style="font-size:11px;color:#b8c5dc">${esc(truncar(String(m.cuerpo || '').replace(/<[^>]+>/g, ''), 160))}</div>
       </div>`;
     }).join('') : '<div class="card" style="color:var(--dim);font-size:11px">Todavía no hubo eventos con impacto suficiente para Telegram. Probá «Enviar Parte Ahora».</div>';
   } catch (_) {}

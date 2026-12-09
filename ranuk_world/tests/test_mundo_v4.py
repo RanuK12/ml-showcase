@@ -304,3 +304,37 @@ def test_evento_y_geologia_en_coordenada_mapa():
     assert geo == "terremoto"
     ultimo_geo = [c for c in m.cambios if c.get("tipo") == "terremoto"][-1]
     assert ultimo_geo["centro"] == [30, 18]
+
+
+def test_nombres_mutados_limpios_sin_inflacion_ni_placeholders():
+    from ranuk_world.events.genesis import EventGenesisEngine, _limpiar_nombre_evento
+    from ranuk_world.rng import EntropyEngine
+
+    assert _limpiar_nombre_evento("El gran bostezo de {ciudad}") == "El gran bostezo"
+    assert _limpiar_nombre_evento("Misterio Indomable (Doble) (Irónico)") == "Misterio Indomable"
+
+    eng = EventGenesisEngine()
+    rng = EntropyEngine(semilla=42, determinista=True)
+    ctx = {"ciudad": "Val Coral", "faccion": "Fieles", "agente": "Lira"}
+    for _ in range(40):
+        bp = eng.forjar_nuevo_blueprint(rng, ctx, anio=10, modo="auto")
+        assert "{" not in bp.nombre and "}" not in bp.nombre
+        assert bp.nombre.count("(") <= 1
+        assert bp.importancia <= 86, f"importancia inflada: {bp.importancia}"
+
+
+def test_historia_v4_columnas_y_migracion():
+    from ranuk_world.stats import Historia
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ruta = os.path.join(tmp, "hist.csv")
+        h = Historia(ruta)
+        m = Mundo(semilla=77, determinista=True)
+        m.paso()
+        snap = m.snapshot()
+        assert h.registrar(snap) is True
+        filas = h.leer()
+        assert len(filas) == 1
+        f0 = filas[0]
+        for col in ("caos", "oro", "arcos", "eventos_inventados", "reliquias"):
+            assert col in f0

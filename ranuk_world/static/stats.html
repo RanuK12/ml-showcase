@@ -3,144 +3,214 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Estadísticas del Mundo de Ranukita</title>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>Estadísticas — Mundo Ranuk v4</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
 <style>
   :root, .viz-root {
     color-scheme: dark;
-    --fondo:      #000000;
-    --tarjeta:    #0a0a0a;
-    --borde:      #232323;
-    --tinta:      #ffffff;   /* los datos se dibujan en blanco */
-    --tinta-2:    #b9b9b4;
-    --tinta-3:    #6f6f6a;
-    --grilla:     #1c1c1c;
-    /* el color queda para recuadros y detalles, no para los datos */
-    --acento-1: #3987e5;   /* devoción  */
-    --acento-2: #199e70;   /* ánimo     */
-    --acento-3: #c98500;   /* saber     */
-    --acento-4: #d55181;   /* población */
-    --acento-5: #9085e9;   /* obras     */
-    --oro:      #e8b64c;
+    --fondo:      #070b13;
+    --tarjeta:    #0d1322;
+    --borde:      rgba(148, 163, 184, 0.16);
+    --borde-oro:  rgba(232, 184, 86, 0.36);
+    --tinta:      #f1f5f9;
+    --tinta-2:    #b9c4d8;
+    --tinta-3:    #7d8ba3;
+    --grilla:     rgba(148, 163, 184, 0.12);
+    --acento-1:   #3987e5;
+    --acento-2:   #3dd9a8;
+    --acento-3:   #e8b856;
+    --acento-4:   #ff7eb6;
+    --acento-5:   #9b7dff;
+    --oro:        #e8b856;
+    --celeste:    #64c8f0;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--fondo); }
-  body { color: var(--tinta); font: 13px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
-         padding: 30px 22px 70px; }
-  .viz-root { max-width: 1200px; margin: 0 auto; }
+  body {
+    color: var(--tinta);
+    font: 13px/1.55 "Inter", system-ui, -apple-system, sans-serif;
+    padding: 22px 26px 64px;
+  }
+  .viz-root { max-width: 1360px; margin: 0 auto; }
 
-  h1 { font-size: 16px; letter-spacing: .16em; text-transform: uppercase;
-       color: #ffffff; margin: 0 0 5px; font-weight: 700; }
-  h1::before { content: "▚ "; color: #e8b64c; }
-  .sub { color: var(--tinta-3); font-size: 11px; margin-bottom: 24px; }
+  /* Cabecera con navegación directa de vuelta al mapa */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap; padding: 12px 16px; border-radius: 14px; margin-bottom: 18px;
+    background: rgba(13, 19, 34, 0.9); border: 1px solid var(--borde-oro);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.38);
+  }
+  h1 {
+    font: 700 17px/1.1 "Space Grotesk", system-ui, sans-serif;
+    letter-spacing: .06em; text-transform: uppercase;
+    color: var(--oro); margin: 0 0 4px;
+  }
+  .sub { color: var(--tinta-3); font: 500 11.5px "JetBrains Mono", monospace; }
+  .nav-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .nav-btn {
+    text-decoration: none; color: var(--tinta-2); font: 600 11.5px "Space Grotesk", sans-serif;
+    padding: 6px 13px; border-radius: 999px; border: 1px solid var(--borde);
+    background: rgba(255,255,255,0.04); cursor: pointer; transition: all 0.15s;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .nav-btn:hover { color: #fff; border-color: var(--borde-oro); background: rgba(232,184,86,0.14); }
+  .nav-btn.primary { color: #161006; background: var(--oro); border-color: var(--oro); font-weight: 700; }
 
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
-           gap: 10px; margin-bottom: 20px; }
-  .tile { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 6px;
-          padding: 12px 14px; position: relative; overflow: hidden; }
-  .tile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px;
-                  background: var(--ac, var(--borde)); }
-  .tile .k { color: var(--tinta-3); font-size: 10px; letter-spacing: .1em;
-             text-transform: uppercase; }
-  .tile .v { font-size: 25px; font-weight: 700; margin-top: 2px; letter-spacing: -.02em;
-             font-variant-numeric: tabular-nums; line-height: 1.1;
-             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tile .v.largo { font-size: 15px; white-space: normal; }
-  .tile .d { color: var(--tinta-2); font-size: 11px; margin-top: 1px; }
+  .tiles {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px; margin-bottom: 18px;
+  }
+  .tile {
+    background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 10px;
+    padding: 12px 14px; position: relative; overflow: hidden;
+  }
+  .tile::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: var(--ac, var(--borde));
+  }
+  .tile .k {
+    color: var(--tinta-3); font: 600 10px "Space Grotesk", sans-serif;
+    letter-spacing: .09em; text-transform: uppercase;
+  }
+  .tile .v {
+    font: 700 22px/1.15 "JetBrains Mono", monospace; margin-top: 3px;
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .tile .v.largo { font-size: 14px; white-space: normal; font-family: "Space Grotesk", sans-serif; }
+  .tile .d { color: var(--tinta-2); font-size: 11px; margin-top: 2px; }
 
-  .informe { background: var(--tarjeta); border: 1px solid var(--borde);
-             border-left: 2px solid var(--oro); border-radius: 6px;
-             padding: 15px 18px; margin-bottom: 22px; color: var(--tinta-2);
-             max-width: 78ch; }
-  .informe { color: var(--tinta-2); }
-  .informe h2 { font-size: 10px; letter-spacing: .16em; text-transform: uppercase;
-                color: var(--oro); margin: 0 0 8px; font-weight: 600; }
+  .informes-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 14px; margin-bottom: 18px;
+  }
+  .informe {
+    background: var(--tarjeta); border: 1px solid var(--borde);
+    border-left: 3px solid var(--oro); border-radius: 10px;
+    padding: 14px 18px; color: var(--tinta-2);
+  }
+  .informe h2 {
+    font: 700 10.5px "Space Grotesk", sans-serif; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--oro); margin: 0 0 8px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .badge {
+    font: 600 9.5px "JetBrains Mono", monospace; padding: 2px 7px; border-radius: 999px;
+    background: rgba(100,200,240,0.16); color: #9fe7ff;
+  }
 
-  .rejilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
-             gap: 14px; }
+  .rejilla {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(390px, 1fr));
+    gap: 14px;
+  }
   .ancho { grid-column: 1 / -1; }
-  figure { margin: 0; background: var(--tarjeta); border: 1px solid var(--borde);
-           border-radius: 6px; padding: 13px 15px 9px; position: relative; }
-  figure::before { content: ""; position: absolute; left: -1px; top: 14px; bottom: 14px;
-                   width: 2px; background: var(--ac, transparent); border-radius: 2px; }
-  figcaption { font-size: 12px; font-weight: 600; letter-spacing: .01em;
-               color: var(--tinta); }
-  figcaption b { color: var(--ac, var(--tinta)); font-weight: 600; }
-  .nota { color: var(--tinta-3); font-size: 11px; margin: 2px 0 9px; }
+  figure {
+    margin: 0; background: var(--tarjeta); border: 1px solid var(--borde);
+    border-radius: 10px; padding: 14px 16px 10px; position: relative;
+  }
+  figure::before {
+    content: ""; position: absolute; left: -1px; top: 14px; bottom: 14px;
+    width: 3px; background: var(--ac, transparent); border-radius: 2px;
+  }
+  figcaption { font: 700 13px "Space Grotesk", sans-serif; color: var(--tinta); }
+  figcaption b { color: var(--ac, var(--tinta)); margin-right: 4px; }
+  .nota { color: var(--tinta-3); font-size: 11px; margin: 2px 0 10px; }
   .lienzo { position: relative; }
   svg { display: block; width: 100%; height: auto; overflow: visible; }
-  .tip { position: absolute; pointer-events: none; background: #000;
-         border: 1px solid var(--borde); border-radius: 5px; padding: 6px 9px;
-         font-size: 11px; color: var(--tinta); white-space: nowrap;
-         opacity: 0; transition: opacity .08s; z-index: 5;
-         font-variant-numeric: tabular-nums; }
-  table { border-collapse: collapse; width: 100%; font-size: 11px; margin-top: 8px;
-          font-variant-numeric: tabular-nums; }
-  th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--borde);
-           color: var(--tinta-2); }
+  .tip {
+    position: absolute; pointer-events: none; background: rgba(7,11,19,0.96);
+    border: 1px solid var(--borde-oro); border-radius: 6px; padding: 5px 9px;
+    font: 600 11px "JetBrains Mono", monospace; color: var(--tinta); white-space: nowrap;
+    opacity: 0; transition: opacity .08s; z-index: 5;
+  }
+  table { border-collapse: collapse; width: 100%; font: 11px "JetBrains Mono", monospace; margin-top: 8px; }
+  th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--borde); color: var(--tinta-2); }
   th { color: var(--tinta-3); font-weight: 500; }
   th:first-child, td:first-child { text-align: left; }
   details { margin-top: 9px; }
   summary { cursor: pointer; color: var(--tinta-3); font-size: 11px; }
-  summary:hover { color: var(--tinta-2); }
+  summary:hover { color: var(--tinta); }
   .vacio { color: var(--tinta-3); padding: 34px 0; text-align: center; }
-  .barra-fila { display: grid; grid-template-columns: 118px 1fr 40px; gap: 9px;
-                align-items: center; }
-  .barra-fila span:first-child { color: var(--tinta-2); font-size: 11px;
-                                 overflow: hidden; text-overflow: ellipsis;
-                                 white-space: nowrap; }
-  .barra-pista { background: #141414; border-radius: 2px; height: 12px; position: relative; }
-  .barra-valor { position: absolute; inset: 0 auto 0 0; background: var(--tinta);
-                 border-radius: 0 2px 2px 0; }
-  .barra-fila span:last-child { color: var(--tinta-2); font-size: 11px; text-align: right;
-                                font-variant-numeric: tabular-nums; }
+
+  .barra-fila { display: grid; grid-template-columns: 185px 1fr 44px; gap: 10px; align-items: center; }
+  .barra-fila span:first-child {
+    color: var(--tinta-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .barra-pista { background: rgba(255,255,255,0.06); border-radius: 4px; height: 11px; position: relative; overflow: hidden; }
+  .barra-valor { position: absolute; inset: 0 auto 0 0; background: var(--ac, var(--tinta)); border-radius: 4px; }
+  .barra-fila span:last-child { color: var(--tinta); font: 600 11px "JetBrains Mono", monospace; text-align: right; }
 </style>
 </head>
 <body>
 <div class="viz-root">
-  <h1>Estadísticas del Mundo de Ranukita</h1>
-  <div class="sub" id="sub">cargando…</div>
+  <div class="topbar">
+    <div>
+      <h1>Estadísticas · Mundo Ranuk v4</h1>
+      <div class="sub" id="sub">cargando telemetría…</div>
+    </div>
+    <div class="nav-group">
+      <a class="nav-btn primary" href="/">← Volver a Vector 2D</a>
+      <a class="nav-btn" href="/?vista=3d">🧊 Vista 3D</a>
+      <button class="nav-btn" onclick="location.reload()">↻ Actualizar</button>
+    </div>
+  </div>
 
   <div class="tiles" id="tiles"></div>
-  <div class="informe" id="informe" hidden>
-    <h2>Cómo va la sociedad</h2>
-    <div id="informe-txt"></div>
+
+  <div class="informes-row" id="informes-row">
+    <div class="informe" id="informe">
+      <h2><span>Diagnóstico de la Civilización</span><span class="badge" id="inf-badge">IA analizando…</span></h2>
+      <div id="informe-txt" style="color:var(--tinta-3)">Consultando resumen histórico con el Cerebro IA…</div>
+    </div>
+    <div class="informe" id="hitos-box" style="border-left-color:#9b7dff;display:none"></div>
   </div>
+
   <div class="rejilla" id="rejilla"></div>
 </div>
 
 <script>
-// Los datos se dibujan SIEMPRE en blanco. El color identifica el recuadro, no la línea:
-// cada indicador tiene su propio gráfico, así la identidad la da el título y no el color
-// (se lee igual en escala de grises o con daltonismo).
-const TINTA = "#ffffff", TINTA2 = "#b9b9b4", TINTA3 = "#6f6f6a", GRILLA = "#1c1c1c";
-const ACENTO = { devocion:"#3987e5", felicidad:"#199e70", saber:"#c98500",
-                 poblacion:"#d55181", obras:"#9085e9", inventos:"#e8b64c" };
+const TINTA = "#f1f5f9", TINTA3 = "#7d8ba3", GRILLA = "rgba(148,163,184,0.12)";
+const ACENTO = {
+  devocion: "#3987e5", felicidad: "#3dd9a8", saber: "#e8b856",
+  poblacion: "#ff7eb6", obras: "#9b7dff", inventos: "#f0c451",
+  caos: "#b482ff", oro: "#e8b856", reliquias: "#64c8f0",
+};
 
 const $ = (id) => document.getElementById(id);
-const fmt = (n) => (Math.abs(n) >= 1000 ? Math.round(n).toLocaleString("es-AR")
-                                        : Math.round(n * 10) / 10);
+const esc = (s) => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const fmt = (n, entero = false) => {
+  const num = Number(n || 0);
+  if (entero || Math.abs(num) >= 100) return Math.round(num).toLocaleString("es-AR");
+  return (Math.round(num * 10) / 10).toLocaleString("es-AR");
+};
 
-function marcasY(min, max, pasos = 3) {
+function marcasY(min, max, pasos = 3, entero = false) {
   const m = [];
-  for (let i = 0; i <= pasos; i++) m.push(min + (max - min) * i / pasos);
-  return m;
+  for (let i = 0; i <= pasos; i++) {
+    const v = min + (max - min) * i / pasos;
+    m.push(entero ? Math.round(v) : v);
+  }
+  return entero ? [...new Set(m)] : m;
 }
 
-/** Un indicador, una línea blanca, un acento en el recuadro. Nunca dos ejes. */
-function grafico(destino, { titulo, nota, filas, campo, acento, yMin, yMax,
-                            sufijo = "", ancho = false }) {
-  const W = 520, H = 168, ML = 44, MR = 16, MT = 12, MB = 24;
+function grafico(destino, { titulo, nota, filas, campo, acento, yMin, yMax, sufijo = "", ancho = false, entero = false }) {
+  const W = 560, H = 168, ML = 48, MR = 18, MT = 14, MB = 24;
   const w = W - ML - MR, h = H - MT - MB;
   const xs = filas.map(f => f.anio);
   const x0 = Math.min(...xs), x1 = Math.max(...xs);
-  const vals = filas.map(f => f[campo]);
-  const lo = yMin !== undefined ? yMin : Math.min(...vals) * 0.94;
-  const hi = yMax !== undefined ? yMax : Math.max(...vals, lo + 1) * 1.06;
+  const vals = filas.map(f => Number(f[campo] || 0));
+  const rawMin = yMin !== undefined ? yMin : Math.min(...vals) * 0.94;
+  const rawMax = yMax !== undefined ? yMax : Math.max(...vals, rawMin + 1) * 1.06;
+  const lo = entero ? Math.floor(rawMin) : rawMin;
+  const hi = entero ? Math.ceil(Math.max(lo + 1, rawMax)) : rawMax;
   const X = (a) => ML + (x1 === x0 ? w / 2 : (a - x0) / (x1 - x0) * w);
   const Y = (v) => MT + h - (v - lo) / (hi - lo || 1) * h;
   const ultimo = filas[filas.length - 1];
+  const ultVal = Number(ultimo[campo] || 0);
 
-  const d = filas.map((f, i) => `${i ? "L" : "M"}${X(f.anio).toFixed(1)} ${Y(f[campo]).toFixed(1)}`).join(" ");
+  const d = filas.map((f, i) => `${i ? "L" : "M"}${X(f.anio).toFixed(1)} ${Y(Number(f[campo] || 0)).toFixed(1)}`).join(" ");
   const area = `${d} L${X(x1).toFixed(1)} ${(MT + h).toFixed(1)} L${X(x0).toFixed(1)} ${(MT + h).toFixed(1)} Z`;
   const gid = "g" + Math.random().toString(36).slice(2, 8);
 
@@ -148,114 +218,96 @@ function grafico(destino, { titulo, nota, filas, campo, acento, yMin, yMax,
   if (ancho) fig.className = "ancho";
   fig.style.setProperty("--ac", acento);
   fig.innerHTML = `
-    <figcaption><b>▍</b>${titulo}</figcaption>
-    <div class="nota">${nota}</div>
+    <figcaption><b>▍</b>${esc(titulo)}</figcaption>
+    <div class="nota">${esc(nota)}</div>
     <div class="lienzo">
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${titulo}">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(titulo)}">
         <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stop-color="${acento}" stop-opacity=".22"/>
+          <stop offset="0%" stop-color="${acento}" stop-opacity=".26"/>
           <stop offset="100%" stop-color="${acento}" stop-opacity="0"/>
         </linearGradient></defs>
-        ${marcasY(lo, hi).map(v => `
-          <line x1="${ML}" x2="${W - MR}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"
-                stroke="${GRILLA}" stroke-width="1"/>
-          <text x="${ML - 8}" y="${(Y(v) + 3.5).toFixed(1)}" fill="${TINTA3}"
-                font-size="10" text-anchor="end">${fmt(v)}${sufijo}</text>`).join("")}
+        ${marcasY(lo, hi, 3, entero).map(v => `
+          <line x1="${ML}" x2="${W - MR}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${GRILLA}" stroke-width="1"/>
+          <text x="${ML - 8}" y="${(Y(v) + 3.5).toFixed(1)}" fill="${TINTA3}" font-size="10" text-anchor="end">${fmt(v, entero)}${sufijo}</text>`).join("")}
         <path d="${area}" fill="url(#${gid})"/>
-        <path d="${d}" fill="none" stroke="${TINTA}" stroke-width="2"
-              stroke-linejoin="round" stroke-linecap="round"/>
-        <circle cx="${X(ultimo.anio).toFixed(1)}" cy="${Y(ultimo[campo]).toFixed(1)}"
-                r="4" fill="${acento}" stroke="#000" stroke-width="2"/>
-        <text x="${(X(ultimo.anio) - 9).toFixed(1)}" y="${(Y(ultimo[campo]) - 8).toFixed(1)}"
-              fill="${TINTA}" font-size="11" font-weight="600"
-              text-anchor="end">${fmt(ultimo[campo])}${sufijo}</text>
+        <path d="${d}" fill="none" stroke="${TINTA}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+        <circle cx="${X(ultimo.anio).toFixed(1)}" cy="${Y(ultVal).toFixed(1)}" r="4" fill="${acento}" stroke="#070b13" stroke-width="2"/>
+        <text x="${(X(ultimo.anio) - 9).toFixed(1)}" y="${Math.max(12, Y(ultVal) - 8).toFixed(1)}" fill="${TINTA}" font-size="11" font-weight="600" text-anchor="end">${fmt(ultVal, entero)}${sufijo}</text>
         <text x="${ML}" y="${H - 6}" fill="${TINTA3}" font-size="10">año ${x0}</text>
-        <text x="${W - MR}" y="${H - 6}" fill="${TINTA3}" font-size="10"
-              text-anchor="end">año ${x1}</text>
-        <line class="cruz" x1="0" x2="0" y1="${MT}" y2="${MT + h}" stroke="${TINTA3}"
-              stroke-width="1" stroke-dasharray="2 3" opacity="0"/>
+        <text x="${W - MR}" y="${H - 6}" fill="${TINTA3}" font-size="10" text-anchor="end">año ${x1}</text>
+        <line class="cruz" x1="0" x2="0" y1="${MT}" y2="${MT + h}" stroke="${TINTA3}" stroke-width="1" stroke-dasharray="2 3" opacity="0"/>
       </svg>
       <div class="tip"></div>
     </div>
-    <details><summary>Ver los datos</summary>
-      <table><thead><tr><th>Año</th><th>${titulo}</th></tr></thead><tbody>
-        ${filas.slice(-12).reverse().map(f =>
-          `<tr><td>${f.anio}</td><td>${fmt(f[campo])}${sufijo}</td></tr>`).join("")}
+    <details><summary>Ver últimos 12 años</summary>
+      <table><thead><tr><th>Año</th><th>${esc(titulo)}</th></tr></thead><tbody>
+        ${filas.slice(-12).reverse().map(f => `<tr><td>${f.anio}</td><td>${fmt(f[campo], entero)}${sufijo}</td></tr>`).join("")}
       </tbody></table></details>`;
   destino.appendChild(fig);
 
-  const svg = fig.querySelector("svg"), tip = fig.querySelector(".tip");
-  const cruz = fig.querySelector(".cruz");
+  const svg = fig.querySelector("svg"), tip = fig.querySelector(".tip"), cruz = fig.querySelector(".cruz");
   svg.addEventListener("pointermove", (ev) => {
     const caja = svg.getBoundingClientRect();
     const px = (ev.clientX - caja.left) / caja.width * W;
     let mejor = filas[0], dmin = Infinity;
     for (const f of filas) { const dd = Math.abs(X(f.anio) - px); if (dd < dmin) { dmin = dd; mejor = f; } }
-    cruz.setAttribute("x1", X(mejor.anio)); cruz.setAttribute("x2", X(mejor.anio));
-    cruz.setAttribute("opacity", "1");
+    cruz.setAttribute("x1", X(mejor.anio)); cruz.setAttribute("x2", X(mejor.anio)); cruz.setAttribute("opacity", "1");
     tip.style.opacity = 1;
-    tip.style.left = Math.min(caja.width - 130, (X(mejor.anio) / W) * caja.width + 10) + "px";
+    tip.style.left = Math.min(caja.width - 140, Math.max(4, (X(mejor.anio) / W) * caja.width + 10)) + "px";
     tip.style.top = "4px";
-    tip.innerHTML = `año <b>${mejor.anio}</b> · ${fmt(mejor[campo])}${sufijo}`;
+    tip.innerHTML = `año <b>${mejor.anio}</b> · ${fmt(mejor[campo], entero)}${sufijo}`;
   });
-  svg.addEventListener("pointerleave", () => {
-    tip.style.opacity = 0; cruz.setAttribute("opacity", "0");
-  });
+  svg.addEventListener("pointerleave", () => { tip.style.opacity = 0; cruz.setAttribute("opacity", "0"); });
 }
 
-/** Crecimiento neto: el signo lo da la POSICION respecto del cero, no el color. */
 function divergente(destino, { titulo, nota, filas, campo, acento }) {
-  const W = 520, H = 168, ML = 44, MR = 16, MT = 12, MB = 24;
+  const W = 560, H = 168, ML = 48, MR = 18, MT = 14, MB = 24;
   const w = W - ML - MR, h = H - MT - MB;
-  const vals = filas.map(f => f[campo]);
+  const vals = filas.map(f => Number(f[campo] || 0));
   const tope = Math.max(1, ...vals.map(Math.abs));
   const X = (i) => ML + (filas.length === 1 ? w / 2 : i / (filas.length - 1) * w);
   const Y = (v) => MT + h / 2 - v / tope * (h / 2);
-  const ancho = Math.max(1.5, w / filas.length * 0.62);
+  const bw = Math.max(2, w / filas.length * 0.64);
 
   const fig = document.createElement("figure");
   fig.style.setProperty("--ac", acento);
   fig.innerHTML = `
-    <figcaption><b>▍</b>${titulo}</figcaption>
-    <div class="nota">${nota}</div>
+    <figcaption><b>▍</b>${esc(titulo)}</figcaption>
+    <div class="nota">${esc(nota)}</div>
     <div class="lienzo">
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${titulo}">
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(titulo)}">
         ${[tope, 0, -tope].map(v => `
-          <line x1="${ML}" x2="${W - MR}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"
-                stroke="${v === 0 ? TINTA3 : GRILLA}" stroke-width="1"/>
-          <text x="${ML - 8}" y="${(Y(v) + 3.5).toFixed(1)}" fill="${TINTA3}"
-                font-size="10" text-anchor="end">${v > 0 ? "+" : ""}${fmt(v)}</text>`).join("")}
+          <line x1="${ML}" x2="${W - MR}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="${v === 0 ? TINTA3 : GRILLA}" stroke-width="1"/>
+          <text x="${ML - 8}" y="${(Y(v) + 3.5).toFixed(1)}" fill="${TINTA3}" font-size="10" text-anchor="end">${v > 0 ? "+" : ""}${fmt(v, true)}</text>`).join("")}
         ${filas.map((f, i) => {
-          const v = f[campo], y = Y(v), y0 = Y(0);
-          return `<rect x="${(X(i) - ancho / 2).toFixed(1)}" y="${Math.min(y, y0).toFixed(1)}"
-                   width="${ancho.toFixed(1)}" height="${Math.max(1, Math.abs(y0 - y)).toFixed(1)}"
-                   fill="${TINTA}" opacity="${v === 0 ? .25 : .92}"><title>año ${f.anio}: ${v > 0 ? "+" : ""}${v}</title></rect>`;
+          const v = Number(f[campo] || 0), y = Y(v), y0 = Y(0);
+          const col = v > 0 ? "#3dd9a8" : v < 0 ? "#f05e68" : TINTA3;
+          return `<rect x="${(X(i) - bw / 2).toFixed(1)}" y="${Math.min(y, y0).toFixed(1)}"
+                   width="${bw.toFixed(1)}" height="${Math.max(1, Math.abs(y0 - y)).toFixed(1)}"
+                   fill="${col}" opacity="${v === 0 ? .25 : .88}"><title>año ${f.anio}: ${v > 0 ? "+" : ""}${v}</title></rect>`;
         }).join("")}
         <text x="${ML}" y="${H - 6}" fill="${TINTA3}" font-size="10">año ${filas[0].anio}</text>
-        <text x="${W - MR}" y="${H - 6}" fill="${TINTA3}" font-size="10"
-              text-anchor="end">año ${filas[filas.length - 1].anio}</text>
+        <text x="${W - MR}" y="${H - 6}" fill="${TINTA3}" font-size="10" text-anchor="end">año ${filas[filas.length - 1].anio}</text>
       </svg>
-    </div>
-    <div class="nota" style="margin-top:6px">
-      Arriba del cero nace más gente de la que muere. Abajo, la aldea se apaga.
     </div>`;
   destino.appendChild(fig);
 }
 
-/** Barras: valor en blanco, acento en el borde del recuadro. */
 function barras(destino, { titulo, nota, datos, acento }) {
-  const max = Math.max(...datos.map(d => d.valor), 1);
+  const max = Math.max(...datos.map(d => Number(d.valor) || 0), 1);
   const fig = document.createElement("figure");
   fig.style.setProperty("--ac", acento);
-  fig.innerHTML = `<figcaption><b>▍</b>${titulo}</figcaption><div class="nota">${nota}</div>`;
+  fig.innerHTML = `<figcaption><b>▍</b>${esc(titulo)}</figcaption><div class="nota">${esc(nota)}</div>`;
   const cont = document.createElement("div");
-  cont.style.cssText = "display:grid;gap:6px;margin-top:2px";
+  cont.style.cssText = "display:grid;gap:7px;margin-top:4px";
   for (const d of datos) {
+    const val = Number(d.valor) || 0;
+    const pct = Math.max(2, (val / max) * 100);
     const fila = document.createElement("div");
     fila.className = "barra-fila";
-    fila.innerHTML = `<span title="${d.nombre}">${d.nombre}</span>
-      <span class="barra-pista"><span class="barra-valor" style="width:${d.valor / max * 100}%"></span></span>
-      <span>${d.valor}</span>`;
+    fila.innerHTML = `<span title="${esc(d.nombre)}">${esc(d.nombre)}</span>
+      <span class="barra-pista"><span class="barra-valor" style="width:${pct.toFixed(1)}%;--ac:${acento}"></span></span>
+      <span>${val}</span>`;
     cont.appendChild(fila);
   }
   fig.appendChild(cont);
@@ -263,157 +315,132 @@ function barras(destino, { titulo, nota, datos, acento }) {
 }
 
 function tile(k, v, d, acento) {
-  // los textos largos ("mas alla del saber") se desbordaban del recuadro
-  const largo = String(v).length > 9 ? " largo" : "";
-  return `<div class="tile" style="--ac:${acento}"><div class="k">${k}</div>
-          <div class="v${largo}" title="${v}">${v}</div>
-          <div class="d">${d || "&nbsp;"}</div></div>`;
+  const largo = String(v).length > 10 ? " largo" : "";
+  return `<div class="tile" style="--ac:${acento}"><div class="k">${esc(k)}</div>
+          <div class="v${largo}" title="${esc(v)}">${esc(v)}</div>
+          <div class="d">${esc(d || " ")}</div></div>`;
 }
 
 async function arrancar() {
-  const [hist, inf, estado] = await Promise.all([
+  // 1. Carga inmediata de datos numéricos + estado vivo (sin bloquear por la IA)
+  const [hist, infNum, estado] = await Promise.all([
     fetch("/api/historia?limite=3000").then(r => r.json()),
-    fetch("/api/informe").then(r => r.json()),
+    fetch("/api/informe?ia=0").then(r => r.json()),
     fetch("/api/state").then(r => r.json()),
   ]);
   const filas = hist.filas || [];
-  const snap = estado.snapshot;
-  const res = inf.resumen || {};
+  const snap = estado.snapshot || {};
+  const ai = estado.ai || {};
+  const rec = snap.recursos || {};
+  const res = infNum.resumen || {};
   const t = res.tendencias || {};
   const flecha = { sube: "▲ sube", baja: "▼ baja", estable: "▬ estable", "sin datos": "" };
 
   $("sub").textContent =
-    `${snap.era} · año ${snap.anio} · civilización ${snap.civilizacion || 1}ª · ` +
-    `${filas.length} años registrados · ${estado.anios_por_dia} años por día real`;
+    `${snap.era || "Primera Edad"} · Año ${snap.anio || 0} · Civ ${snap.civilizacion || 1}ª · ` +
+    `${filas.length} años registrados · ${estado.anios_por_dia || 0} años/día real`;
 
+  const ciusVivas = (snap.lugares || []).filter(l => l.ciudad && !l.caida).length;
   $("tiles").innerHTML =
-    tile("Habitantes", snap.poblacion + "/" + (snap.techo_poblacion || "?"),
-         flecha[t.poblacion] || "", ACENTO.poblacion) +
-    tile("Devoción", Math.round(snap.devocion) + "%", flecha[t.devocion] || "", ACENTO.devocion) +
-    tile("Ánimo", Math.round(snap.felicidad) + "%", flecha[t.felicidad] || "", ACENTO.felicidad) +
-    tile("Saber", Math.round(snap.indice_saber) + "%", "hacia la edad siguiente", ACENTO.saber) +
-    tile("Nivel", snap.nivel_saber || "—", Math.round(snap.saber_absoluto || 0) + " acumulado", "#7fb4e8") +
-    tile("Obras en pie", snap.edificios.filter(e => e.t !== "ruina").length,
-         (snap.destruidas || 0) + " destruidas", ACENTO.obras) +
-    tile("Guerras", snap.guerras, (snap.edades_doradas || 0) + " edades doradas", "#e05c5c") +
-    tile("Aguante", (snap.resistencia || 0) + "%", "contra pestes y guerras", "#199e70") +
-    tile("Al mando", (snap.lider || {}).nombre || "—",
-         snap.lider ? (snap.lider.anios + " años") : "nadie", "#e8b64c") +
-    tile("Leyendas", (snap.leyendas || []).length, "figuras que cambiaron todo", "#f2e6b0");
+    tile("Habitantes", `${snap.poblacion || 0}/${snap.techo_poblacion || "?"}`, flecha[t.poblacion] || "", ACENTO.poblacion) +
+    tile("Ciudades / Obras", `${ciusVivas} / ${(snap.edificios || []).filter(e => e.t !== "ruina").length}`, `${snap.destruidas || 0} destruidas`, ACENTO.obras) +
+    tile("Ánimo / Devoción", `${Math.round(snap.felicidad || 0)}% / ${Math.round(snap.devocion || 0)}%`, `estabilidad ${Math.round(snap.estabilidad || 70)}%`, ACENTO.felicidad) +
+    tile("Saber", `${Math.round(snap.indice_saber || 0)}%`, `${snap.nivel_saber || "—"} (${fmt(snap.saber_absoluto || 0, true)})`, ACENTO.saber) +
+    tile("Caos / Entropía", `${Math.round((snap.caos || 0.5) * 100)}%`, `clima ${snap.clima || "despejado"}`, ACENTO.caos) +
+    tile("Tesorería Oro", fmt(rec.oro || 0, true), `💎 ${fmt(rec.cristal || 0, true)} · 🌾 ${fmt(snap.comida || 0, true)}`, ACENTO.oro) +
+    tile("Eventos Inventados", snap.eventos_inventados || 0, `📖 ${(snap.arcos || []).length} arcos · 🏺 ${(snap.reliquias || []).length} reliquias`, "#64c8f0") +
+    tile("Guerras / Doradas", `${snap.guerras || 0} / ${snap.edades_doradas || 0}`, `aguante ${snap.resistencia || 0}%`, "#f05e68") +
+    tile("Al Mando", (snap.lider || {}).nombre || "—", snap.lider ? `${snap.lider.anios} años` : "sin líder", "#e8b856") +
+    tile("Cerebro IA", (ai.ultimo_proveedor && ai.ultimo_proveedor !== "ninguno" ? ai.ultimo_proveedor.toUpperCase() : (ai.modo || "hibrido").toUpperCase()), `${ai.total_llamadas || 0} llamadas · ${ai.ultima_latencia_ms || 0}ms`, "#64c8f0");
 
-  if (inf.informe) { $("informe").hidden = false; $("informe-txt").textContent = inf.informe; }
-
+  // Hitos: Leyendas, Arcos resueltos y Civilizaciones caídas
   const leg = snap.leyendas || [];
+  const arcosRes = snap.arcos_resueltos || [];
   const civs = snap.civilizaciones || [];
-  if (leg.length || civs.length) {
-    const caja = document.createElement("div");
-    caja.className = "informe";
-    caja.style.borderLeftColor = "#f2e6b0";
+  if (leg.length || arcosRes.length || civs.length) {
     let html = "";
     if (leg.length) {
-      html += "<h2>Los que cambiaron la historia</h2>";
-      for (const l of leg.slice(-6).reverse())
-        html += `<div style="margin-bottom:5px">${l.icono} <b>${l.nombre} ${l.titulo}</b>
-                 <span style="color:var(--tinta-3)">· año ${l.anio}</span><br>
-                 <span style="color:var(--tinta-3)">${l.gesta}</span></div>`;
+      html += "<h2><span>Leyendas Históricas</span></h2>";
+      for (const l of leg.slice(-4).reverse()) {
+        html += `<div style="margin-bottom:6px">${esc(l.icono)} <b>${esc(l.nombre)} ${esc(l.titulo)}</b> <span style="color:var(--tinta-3)">· año ${l.anio}</span><br><span style="color:var(--tinta-3);font-size:11.5px">${esc(l.gesta)}</span></div>`;
+      }
+    }
+    if (arcosRes.length) {
+      html += `<h2 style="margin-top:${leg.length ? 10 : 0}px"><span>Últimos Arcos Completados (${arcosRes.length})</span></h2>`;
+      for (const a of arcosRes.slice(-4).reverse()) {
+        html += `<div style="margin-bottom:4px;font-size:11.5px">📖 <b>${esc(a.titulo)}</b> <span style="color:var(--tinta-3)">(${esc(a.estado)}, ${a.etapas} etapas, año ${a.anio_fin})</span></div>`;
+      }
     }
     if (civs.length) {
-      html += "<h2 style='margin-top:12px'>Civilizaciones caídas</h2>";
-      for (const c of civs.slice().reverse())
-        html += `<div style="margin-bottom:5px"><b>${c.numero}ª</b> · ${c.anios} años ·
-                 ${c.era} · pico ${c.pico_poblacion} almas y ${c.pico_obras} obras ·
-                 cayó por ${c.causa}</div>`;
+      html += `<h2 style="margin-top:10px"><span>Civilizaciones Caídas</span></h2>`;
+      for (const c of civs.slice().reverse()) {
+        html += `<div style="margin-bottom:4px;font-size:11.5px"><b>${c.numero}ª</b> · ${c.anios} años · ${esc(c.era)} · cayó por ${esc(c.causa)}</div>`;
+      }
     }
-    caja.innerHTML = html;
-    $("informe").after(caja);
+    const hb = $("hitos-box");
+    hb.innerHTML = html;
+    hb.style.display = "block";
   }
 
   const r = $("rejilla");
   if (filas.length < 2) {
-    r.innerHTML = `<div class="vacio">Todavía no hay años suficientes registrados.<br>
-      Se guarda una fila por año del mundo; volvé en un rato.</div>`;
-    return;
+    r.innerHTML = `<div class="vacio">Todavía no hay años suficientes registrados. Volvé en un rato.</div>`;
+  } else {
+    grafico(r, { titulo: "Población", acento: ACENTO.poblacion, filas, campo: "poblacion", nota: "Habitantes vivos sostenidos por el continente año a año.", ancho: true, entero: true });
+    grafico(r, { titulo: "Ánimo", acento: ACENTO.felicidad, filas, campo: "felicidad", nota: "Oscila con alimentación, paz, hacinamiento y eventos.", yMin: 0, yMax: 100, sufijo: "%" });
+    grafico(r, { titulo: "Devoción", acento: ACENTO.devocion, filas, campo: "devocion", nota: "Fe colectiva hacia Ranukita y sus templos.", yMin: 0, yMax: 100, sufijo: "%" });
+    grafico(r, { titulo: "Saber hacia la Era Siguiente", acento: ACENTO.saber, filas, campo: "saber", nota: "Progreso porcentual dentro de la edad actual.", yMin: 0, yMax: 100, sufijo: "%" });
+    if (filas.some(f => Number(f.caos || 0) > 0)) {
+      grafico(r, { titulo: "Caos / Entropía del Mundo", acento: ACENTO.caos, filas, campo: "caos", nota: "Deriva no-determinista que modula eventos extraños y absurdos.", yMin: 0, yMax: 100, sufijo: "%" });
+    }
+    if (filas.some(f => Number(f.oro || 0) > 0)) {
+      grafico(r, { titulo: "Tesorería (Oro)", acento: ACENTO.oro, filas, campo: "oro", nota: "Saldo neto entre comercio, producción y mantenimiento anual.", entero: true });
+    }
+    if (filas.some(f => Number(f.eventos_inventados || 0) > 0)) {
+      grafico(r, { titulo: "Eventos Auto-Inventados", acento: "#64c8f0", filas, campo: "eventos_inventados", nota: "Nuevos arquetipos creados por evolución y Cerebro IA.", entero: true });
+    }
+    grafico(r, { titulo: "Obras en Pie", acento: ACENTO.obras, filas, campo: "obras", nota: "Infraestructura activa; baja con guerras y catástrofes.", entero: true });
+    grafico(r, { titulo: "Ruinas", acento: "#f05e68", filas, campo: "ruinas", nota: "Obras derrumbadas que los constructores intentan levantar.", entero: true });
+    divergente(r, { titulo: "Crecimiento Demográfico Neto", acento: ACENTO.poblacion, filas, campo: "crecimiento", nota: "Nacimientos menos muertes de cada año." });
+    if (filas.some(f => f.saber_absoluto > 0)) {
+      grafico(r, { titulo: "Saber Acumulado", acento: "#3987e5", filas, campo: "saber_absoluto", nota: "Conocimiento total de la civilización viva.", entero: true });
+    }
+    if (filas.some(f => f.esperanza_vida > 0)) {
+      grafico(r, { titulo: "Esperanza de Vida", acento: "#7fb4e8", filas, campo: "esperanza_vida", nota: "Edad promedio de fallecimiento (últimos 60)." });
+      grafico(r, { titulo: "Cohesión Social", acento: "#d98fc0", filas, campo: "cohesion", yMin: 0, yMax: 100, sufijo: "%", nota: "Porcentaje en la facción mayoritaria." });
+      grafico(r, { titulo: "Oficios Distintos", acento: "#3dd9a8", filas, campo: "especializacion", nota: "Diversidad laboral activa en la población.", entero: true });
+    }
   }
 
-  grafico(r, { titulo: "Población", acento: ACENTO.poblacion, filas, campo: "poblacion",
-               nota: "Cuánta gente sostiene el mundo, año a año.", ancho: true });
-  grafico(r, { titulo: "Devoción", acento: ACENTO.devocion, filas, campo: "devocion",
-               nota: "Cuánto creen en Ranukita.", yMin: 0, yMax: 100, sufijo: "%" });
-  grafico(r, { titulo: "Ánimo", acento: ACENTO.felicidad, filas, campo: "felicidad",
-               nota: "Si comen y tienen techo, sube.", yMin: 0, yMax: 100, sufijo: "%" });
-  grafico(r, { titulo: "Saber", acento: ACENTO.saber, filas, campo: "saber",
-               nota: "0 en tinieblas, 100 omnisciente. Cada tramo abre una edad.",
-               yMin: 0, yMax: 100 });
-  grafico(r, { titulo: "Obras en pie", acento: ACENTO.obras, filas, campo: "obras",
-               nota: "Baja de golpe cuando hay guerra o catástrofe." });
-  grafico(r, { titulo: "Ruinas", acento: "#e05c5c", filas, campo: "ruinas",
-               nota: "Lo que quedó tirado. La colonia lo va reclamando." });
-  if (filas.some(f => f.reconstruidas > 0)) {
-    grafico(r, { titulo: "Obras rehechas sobre ruinas", acento: "#c98500", filas,
-                 campo: "reconstruidas",
-                 nota: "Cuántas veces la colonia levantó de nuevo lo que se le cayó." });
-  }
-  if (filas.some(f => f.rendimiento > 1)) {
-    grafico(r, { titulo: "Rendimiento del campo", acento: "#c7d67a", filas,
-                 campo: "rendimiento",
-                 nota: "Cuánto rinde una cosecha según lo que aprendieron. Es lo que permite que la población crezca." });
-  }
-  if (filas.some(f => f.ciudades_pico > 0)) {
-    grafico(r, { titulo: "La ciudad más grande", acento: "#e8b64c", filas,
-                 campo: "ciudades_pico",
-                 nota: "Obras alrededor del centro de la ciudad mayor." });
-  }
-  if (filas.some(f => f.resistencia > 0)) {
-    grafico(r, { titulo: "Resistencia de la civilización", acento: "#199e70", filas,
-                 campo: "resistencia", yMin: 0, yMax: 80, sufijo: "%",
-                 nota: "Cuánto aguantan un golpe. Se la ganan con murallas, torres y saber." });
-  }
-  if (filas.some(f => f.saber_absoluto > 0)) {
-    grafico(r, { titulo: "Saber acumulado", acento: "#3987e5", filas,
-                 campo: "saber_absoluto",
-                 nota: "Este no tiene techo: cada edad nueva pide más que la anterior." });
-  }
-  grafico(r, { titulo: "Saberes descubiertos", acento: ACENTO.inventos, filas,
-               campo: "inventos",
-               nota: "Cada uno lo inventó el Hacedor; sobreviven si hay bibliotecas." });
-
-  divergente(r, { titulo: "Crecimiento neto por año", acento: ACENTO.poblacion, filas,
-                  campo: "crecimiento",
-                  nota: "Nacimientos menos muertes de cada año." });
-
-  if (filas.some(f => f.esperanza_vida > 0)) {
-    grafico(r, { titulo: "Esperanza de vida", acento: "#7fb4e8", filas,
-                 campo: "esperanza_vida",
-                 nota: "A qué edad se mueren, en promedio de los últimos 60." });
-    grafico(r, { titulo: "Edad media de la aldea", acento: "#9085e9", filas,
-                 campo: "edad_media",
-                 nota: "Si baja de golpe es que murieron los viejos." });
-    grafico(r, { titulo: "Ración de comida", acento: "#c7d67a", filas, campo: "racion",
-                 yMin: 0, yMax: 100, sufijo: "%",
-                 nota: "100% es que todos comieron. Debajo de 50% empieza la hambruna." });
-    grafico(r, { titulo: "Cohesión social", acento: "#d98fc0", filas, campo: "cohesion",
-                 yMin: 0, yMax: 100, sufijo: "%",
-                 nota: "Qué tajada de la aldea está en la facción más grande. Bajo = fractura." });
-    grafico(r, { titulo: "Oficios distintos", acento: "#199e70", filas,
-                 campo: "especializacion",
-                 nota: "Cuántos oficios sostiene a la vez. Con hambre bajan a dos." });
-  }
-
+  // FIX crítico: usar Object.create(null) para que el oficio "constructor" NO colisione con Object.prototype.constructor!
   const cuenta = (clave) => {
-    const m = {};
-    for (const a of snap.agentes) m[a[clave]] = (m[a[clave]] || 0) + 1;
-    return Object.entries(m).sort((a, b) => b[1] - a[1])
-                 .map(([nombre, valor]) => ({ nombre, valor }));
+    const m = Object.create(null);
+    for (const a of (snap.agentes || [])) {
+      const k = String(a[clave] || "otro");
+      m[k] = (m[k] || 0) + 1;
+    }
+    return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([nombre, valor]) => ({ nombre, valor }));
   };
-  barras(r, { titulo: "En qué trabaja la gente hoy", acento: ACENTO.felicidad,
-              nota: "La aldea se reasigna sola: si hay hambre, más gente al campo.",
-              datos: cuenta("o") });
-  barras(r, { titulo: "Facciones", acento: ACENTO.poblacion,
-              nota: "Los gremios los funda el Hacedor; la gente se pasa sola.",
-              datos: cuenta("f").slice(0, 8) });
+  barras(r, { titulo: "En qué trabaja la gente hoy", acento: ACENTO.felicidad, nota: "Reasignación dinámica según ración de comida y expansión.", datos: cuenta("o") });
+  barras(r, { titulo: "Facciones Activas", acento: ACENTO.poblacion, nota: "Distribución actual de ciudadanos por facción.", datos: cuenta("f").slice(0, 8) });
+
+  // 2. Cargar análisis IA de forma asíncrona (jamás bloquea la página)
+  fetch("/api/informe?ia=1").then(r => r.json()).then(inf => {
+    if (inf.informe) {
+      $("informe-txt").style.color = "var(--tinta-2)";
+      $("informe-txt").textContent = inf.informe;
+      $("inf-badge").textContent = inf.proveedor ? `⚡ ${String(inf.proveedor).toUpperCase()}` : "IA";
+    } else {
+      $("informe-txt").textContent = `Civilización en ${snap.era || "curso"} con ${snap.poblacion || 0} habitantes, ánimo ${Math.round(snap.felicidad || 0)}% y ${ciusVivas} ciudades activas.`;
+      $("inf-badge").textContent = "RESUMEN";
+    }
+  }).catch(() => {
+    $("informe-txt").textContent = "No se pudo consultar el análisis IA en este momento.";
+    $("inf-badge").textContent = "OFFLINE";
+  });
 }
 
-arrancar().catch(e => { $("sub").textContent = "no pude cargar los datos: " + e; });
+arrancar().catch(e => { $("sub").textContent = "Error al cargar estadísticas: " + e; });
 </script>
 </body>
 </html>

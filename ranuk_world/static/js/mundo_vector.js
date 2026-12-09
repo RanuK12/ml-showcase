@@ -51,6 +51,14 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+function truncarPalabra(txt, max = 36) {
+  const s = String(txt || '').trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  const idx = cut.lastIndexOf(' ');
+  return (idx > max * 0.45 ? cut.slice(0, idx) : cut).replace(/[,;:\-]+$/, '') + '…';
+}
+
 export class MotorVectorial {
   constructor(canvas, opts = {}) {
     this.canvas = canvas;
@@ -131,6 +139,12 @@ export class MotorVectorial {
     this.vientos = Array.from({ length: 24 }, (_, i) => ({
       x: h2(i, 41) * 64, y: h2(i, 42) * 40, len: 3.5 + h2(i, 43) * 4.5, spd: 4.5 + h2(i, 44) * 4.0, phase: h2(i, 45) * 6.28,
     }));
+    this.luciernagas = Array.from({ length: 34 }, (_, i) => ({
+      x: 4 + h2(i, 61) * 56, y: 4 + h2(i, 62) * 32, ph: h2(i, 63) * 6.28, sp: 0.6 + h2(i, 64) * 1.1,
+    }));
+    this._eraAnterior = null;
+    this._eraPulse = 0; // 0..1 destello dorado cuando cambia de era
+    this._rayoAlpha = 0; // destello sutil de relámpago en tormenta
 
     this.running = true;
     this.pausedRender = false;
@@ -549,6 +563,10 @@ export class MotorVectorial {
 
   recibirSnapshot(s, fullState = null) {
     if (!s) return;
+    if (this._eraAnterior && s.era && s.era !== this._eraAnterior) {
+      this._eraPulse = 1.0;
+    }
+    if (s.era) this._eraAnterior = s.era;
     const cambioMapa = this.versionMapa !== (s.version_mapa || 0);
     this.snap = s;
     if (cambioMapa) {
@@ -616,8 +634,9 @@ export class MotorVectorial {
           color: ch.color || (ch.tipo === 'erupcion' ? '#ff6a00' : ch.tipo === 'terremoto' ? '#e07a38' : '#e8b856'),
           titular: ch.titular || ch.tipo,
           logica: ch.logica || 'logica',
-          t: 0, max: 5.8,
+          t: 0, max: 3.6,
         });
+        if (this.flashes.length > 8) this.flashes.splice(0, this.flashes.length - 8);
       }
     }
 
@@ -940,6 +959,9 @@ export class MotorVectorial {
       this.flashes[i].t += dt;
       if (this.flashes[i].t >= this.flashes[i].max) this.flashes.splice(i, 1);
     }
+    if (this._eraPulse > 0) this._eraPulse = Math.max(0, this._eraPulse - dt * 0.45);
+    if (this._rayoAlpha > 0) this._rayoAlpha = Math.max(0, this._rayoAlpha - dt * 3.8);
+    else if (this.snap?.clima === 'tormenta' && Math.random() < dt * 0.14) this._rayoAlpha = 0.24;
   }
 
   _render(dt) {
@@ -989,17 +1011,20 @@ export class MotorVectorial {
     this._drawCaravans(g, z);
     this._drawCitizens(g, z);
 
-    // 10. Flashes de eventos nuevos (con separación de etiquetas)
-    this._drawFlashes(g, z);
+    // 9b. Efectos vivos de terreno: cenizas volcánicas y luciérnagas nocturnas
+    if (this.capas.atmosfera) this._drawAmbientParticles(g, z, esNoche);
 
-    // 11. Nubes y streamlines de viento
+    // 10. Etiquetas heráldicas de ciudades (guardando cajas para evitar colisiones)
+    const cityBoxes = this.capas.etiquetas ? this._drawCityLabels(g, z) : [];
+
+    // 11. Flashes de eventos nuevos (ondas + máx 2 píldoras sin tapar ciudades)
+    this._drawFlashes(g, z, cityBoxes);
+
+    // 12. Nubes y streamlines de viento
     if (this.capas.atmosfera) {
       this._drawClouds(g, z, dt);
       this._drawWindStreamlines(g, z, dt);
     }
-
-    // 12. Etiquetas heráldicas de ciudades
-    if (this.capas.etiquetas) this._drawCityLabels(g, z);
 
     g.restore();
 
@@ -1082,37 +1107,46 @@ export class MotorVectorial {
       }
     }
 
+    // Conectar cada ciudad con sus 2 vecinas más cercanas (evita telaraña con 14+ ciudades)
+    const enlacesVistos = new Set();
     g.save();
     for (let i = 0; i < ciudades.length; i++) {
-      for (let j = i + 1; j < ciudades.length; j++) {
-        const a = ciudades[i], b = ciudades[j];
+      const a = ciudades[i];
+      const vecinas = ciudades
+        .map((b, j) => ({ b, j, d: Math.hypot(b.x - a.x, b.y - a.y) }))
+        .filter(o => o.j !== i && o.d <= 28)
+        .sort((u, v) => u.d - v.d)
+        .slice(0, 2);
+      for (const { b, j } of vecinas) {
+        const key = i < j ? `${i}-${j}` : `${j}-${i}`;
+        if (enlacesVistos.has(key)) continue;
+        enlacesVistos.add(key);
+
         const x1 = (a.x + 0.5) * z, y1 = (a.y + 0.5) * z;
         const x2 = (b.x + 0.5) * z, y2 = (b.y + 0.5) * z;
         const dist = Math.hypot(x2 - x1, y2 - y1);
-        if (dist > z * 42) continue;
-
         const mx = (x1 + x2) * 0.5;
-        const my = (y1 + y2) * 0.5 - Math.min(z * 3.4, dist * 0.16);
-        g.strokeStyle = hayGuerra && (i + j) % 2 === 1
-          ? 'rgba(240, 94, 104, 0.24)'
+        const my = (y1 + y2) * 0.5 - Math.min(z * 3.0, dist * 0.15);
+        const esRutaGuerra = hayGuerra && (i + j) % 3 === 1;
+        g.strokeStyle = esRutaGuerra
+          ? 'rgba(240, 94, 104, 0.28)'
           : hayAlianza
-            ? 'rgba(61, 217, 168, 0.22)'
+            ? 'rgba(61, 217, 168, 0.20)'
             : 'rgba(232, 184, 86, 0.18)';
         g.lineWidth = Math.max(1, z * 0.055);
         g.setLineDash([4, 6]);
-        g.lineDashOffset = -this.time * 14 * ((i % 2 === 0) ? 1 : -1);
+        g.lineDashOffset = -this.time * (esRutaGuerra ? 22 : 14) * ((i % 2 === 0) ? 1 : -1);
         g.beginPath();
         g.moveTo(x1, y1);
         g.quadraticCurveTo(mx, my, x2, y2);
         g.stroke();
 
-        // Pequeño pulso de tráfico comercial viajando por la arteria
-        const u = ((this.time * 0.14 + i * 0.27 + j * 0.19) % 1);
+        const u = ((this.time * (esRutaGuerra ? 0.24 : 0.14) + i * 0.27 + j * 0.19) % 1);
         const px = (1 - u) * (1 - u) * x1 + 2 * (1 - u) * u * mx + u * u * x2;
         const py = (1 - u) * (1 - u) * y1 + 2 * (1 - u) * u * my + u * u * y2;
-        g.fillStyle = hayGuerra && (i + j) % 2 === 1 ? 'rgba(240,94,104,0.65)' : 'rgba(245,211,114,0.62)';
+        g.fillStyle = esRutaGuerra ? 'rgba(255,110,118,0.82)' : 'rgba(245,211,114,0.62)';
         g.beginPath();
-        g.arc(px, py, Math.max(1.6, z * 0.08), 0, Math.PI * 2);
+        g.arc(px, py, Math.max(1.7, z * (esRutaGuerra ? 0.10 : 0.08)), 0, Math.PI * 2);
         g.fill();
       }
     }
@@ -1551,36 +1585,91 @@ export class MotorVectorial {
     }
   }
 
-  _drawFlashes(g, z) {
-    // Apilamiento anti-solapamiento con etiquetas de ciudad
-    for (let idx = 0; idx < this.flashes.length; idx++) {
+  _drawAmbientParticles(g, z, esNoche) {
+    // 1. Chispas y cenizas ascendentes sobre volcanes activos
+    if (this.biomas && z >= 12) {
+      for (let y = 0; y < this.alto; y++) {
+        for (let x = 0; x < this.ancho; x++) {
+          if (this.biomas[y]?.[x] !== 'volcan') continue;
+          const cx = (x + 0.5) * z, cy = (y + 0.5) * z;
+          for (let k = 0; k < 2; k++) {
+            const p = (this.time * 0.55 + x * 0.21 + k * 0.5) % 1;
+            const px = cx + Math.sin(p * 6 + y) * z * 0.18;
+            const py = cy - z * 0.35 - p * z * 0.95;
+            g.fillStyle = p < 0.4 ? `rgba(255, 132, 42, ${(1 - p) * 0.85})` : `rgba(210, 210, 220, ${(1 - p) * 0.35})`;
+            g.beginPath();
+            g.arc(px, py, z * (0.06 + p * 0.05), 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+      }
+    }
+    // 2. Luciérnagas doradas flotando de noche sobre bosques y praderas
+    if (esNoche && this.mapa) {
+      g.save();
+      for (const lf of this.luciernagas) {
+        const ix = clamp(Math.floor(lf.x), 0, this.ancho - 1);
+        const iy = clamp(Math.floor(lf.y), 0, this.alto - 1);
+        const tile = this.mapa[iy]?.[ix];
+        if (tile !== PASTO && tile !== BOSQUE) continue;
+        const glow = 0.25 + 0.75 * Math.max(0, Math.sin(this.time * lf.sp * 2.2 + lf.ph));
+        const px = (lf.x + Math.sin(this.time * 0.7 + lf.ph) * 0.35) * z;
+        const py = (lf.y + Math.cos(this.time * 0.6 + lf.ph) * 0.35) * z;
+        g.fillStyle = `rgba(255, 228, 128, ${(glow * 0.72).toFixed(2)})`;
+        g.beginPath();
+        g.arc(px, py, Math.max(1.3, z * 0.08), 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+    }
+  }
+
+  _drawFlashes(g, z, cityBoxes = []) {
+    // Ondas expansivas para todos los eventos recientes, pero MÁXIMO 2 píldoras de texto sin colisión
+    const ocupadas = cityBoxes.map(b => ({ ...b }));
+    const overlap = (a, b) => !(a.x + a.w < b.x - 4 || a.x > b.x + b.w + 4 || a.y + a.h < b.y - 4 || a.y > b.y + b.h + 4);
+    let pillsDibujadas = 0;
+
+    // Recorrer del más reciente al más antiguo
+    for (let idx = this.flashes.length - 1; idx >= 0; idx--) {
       const f = this.flashes[idx];
       const u = f.t / f.max;
       const px = (f.x + 0.5) * z, py = (f.y + 0.5) * z;
       g.save();
       g.strokeStyle = f.color;
-      g.lineWidth = 2.4;
+      g.lineWidth = 2.2;
       g.globalAlpha = Math.max(0, 1 - u);
       g.beginPath();
-      g.arc(px, py, z * (0.6 + u * 4.5), 0, Math.PI * 2);
+      g.arc(px, py, z * (0.6 + u * 4.0), 0, Math.PI * 2);
       g.stroke();
 
-      if (u < 0.82) {
-        const yOff = -z * 2.25 - u * 30 - (idx % 3) * 22;
-        g.font = '700 11px "Space Grotesk", system-ui, sans-serif';
+      if (u < 0.75 && pillsDibujadas < 2) {
+        g.font = '700 10.5px "Space Grotesk", system-ui, sans-serif';
         const pref = f.logica === 'absurda' ? '🐐 ' : f.logica === 'cosmica' ? '☄️ ' : '✦ ';
-        const txt = pref + String(f.titular || '').slice(0, 38);
+        const txt = pref + truncarPalabra(f.titular || '', 34);
         const tw = g.measureText(txt).width + 16;
-        g.fillStyle = 'rgba(9, 13, 22, 0.90)';
+        const th = 20;
+        let yBase = py - z * 2.4 - u * 20;
+        let box = { x: px - tw / 2, y: yBase - 12, w: tw, h: th };
+        // Desplazar hacia arriba si choca con una ciudad o con la otra píldora
+        for (let intento = 0; intento < 5; intento++) {
+          if (!ocupadas.some(o => overlap(box, o))) break;
+          box.y -= 24;
+        }
+        ocupadas.push(box);
+        pillsDibujadas++;
+
+        g.globalAlpha = Math.min(1, (0.75 - u) * 3.5);
+        g.fillStyle = 'rgba(9, 13, 22, 0.92)';
         g.strokeStyle = f.color;
-        g.lineWidth = 1.3;
+        g.lineWidth = 1.25;
         g.beginPath();
-        g.roundRect(px - tw / 2, py + yOff - 12, tw, 21, 8);
+        g.roundRect(box.x, box.y, box.w, box.h, 8);
         g.fill();
         g.stroke();
         g.fillStyle = '#ffffff';
         g.textAlign = 'center';
-        g.fillText(txt, px, py + yOff + 2);
+        g.fillText(txt, box.x + box.w / 2, box.y + 13.5);
       }
       g.restore();
     }
@@ -1620,27 +1709,38 @@ export class MotorVectorial {
 
   _drawCityLabels(g, z) {
     const ciudades = (this.snap?.lugares || []).filter(l => l.ciudad && !l.caida);
+    const boxes = [];
     for (const c of ciudades) {
       const px = (c.x + 0.5) * z;
       const py = (c.y + 0.5) * z - z * 1.45;
       const obras = c.obras || 0;
-      const esMet = obras >= 22;
+      const esMet = obras >= 45;
+      const esCiu = obras >= 20;
       const label = (esMet ? '👑 ' : '') + c.nombre;
       g.save();
-      g.font = esMet ? '700 12px "Space Grotesk", system-ui, sans-serif' : '700 11px "Space Grotesk", system-ui, sans-serif';
-      const tw = g.measureText(label).width + 20;
-      g.fillStyle = 'rgba(9, 13, 22, 0.88)';
-      g.strokeStyle = esMet ? '#f5d372' : 'rgba(232, 184, 86, 0.55)';
-      g.lineWidth = esMet ? 1.6 : 1.1;
+      g.font = esMet
+        ? '700 11.5px "Space Grotesk", system-ui, sans-serif'
+        : esCiu
+          ? '700 10.5px "Space Grotesk", system-ui, sans-serif'
+          : '600 9.5px "Space Grotesk", system-ui, sans-serif';
+      const pad = esMet ? 18 : 14;
+      const h = esMet ? 21 : esCiu ? 19 : 17;
+      const tw = g.measureText(label).width + pad;
+      const bx = px - tw / 2, by = py - h + 6;
+      boxes.push({ x: bx, y: by, w: tw, h });
+      g.fillStyle = esMet ? 'rgba(11, 16, 28, 0.92)' : 'rgba(9, 13, 22, 0.84)';
+      g.strokeStyle = esMet ? '#f5d372' : esCiu ? 'rgba(232, 184, 86, 0.52)' : 'rgba(148, 163, 184, 0.36)';
+      g.lineWidth = esMet ? 1.5 : 1.0;
       g.beginPath();
-      g.roundRect(px - tw / 2, py - 14, tw, 22, 9);
+      g.roundRect(bx, by, tw, h, 8);
       g.fill();
       g.stroke();
-      g.fillStyle = esMet ? '#f5d372' : '#f1f5f9';
+      g.fillStyle = esMet ? '#f5d372' : esCiu ? '#eef2f9' : '#cbd5e1';
       g.textAlign = 'center';
-      g.fillText(label, px, py + 1);
+      g.fillText(label, px, by + h - 5.5);
       g.restore();
     }
+    return boxes;
   }
 
   _drawAtmosphereScreen(g, W, H, dt) {
@@ -1706,6 +1806,24 @@ export class MotorVectorial {
     } else if (clima === 'niebla') {
       g.fillStyle = 'rgba(215, 224, 236, 0.13)';
       g.fillRect(0, 0, W, H);
+    }
+
+    // Relámpago breve en tormenta
+    if (this._rayoAlpha > 0.01) {
+      g.fillStyle = `rgba(220, 240, 255, ${this._rayoAlpha.toFixed(3)})`;
+      g.fillRect(0, 0, W, H);
+    }
+
+    // Pulso dorado radial al cruzar a una Nueva Era
+    if (this._eraPulse > 0.01) {
+      const p = 1 - this._eraPulse;
+      g.save();
+      g.strokeStyle = `rgba(245, 211, 114, ${(this._eraPulse * 0.75).toFixed(2)})`;
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(W * 0.5, H * 0.5, Math.max(W, H) * 0.65 * p, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
     }
   }
 
@@ -1840,11 +1958,17 @@ export class MotorVectorial {
     g.strokeRect(vx, vy, vw, vh);
     g.restore();
 
-    // Etiqueta discreta
-    g.fillStyle = 'rgba(232, 184, 86, 0.85)';
+    // Etiqueta con píldora oscura de alto contraste (siempre legible sobre verde/arena)
+    const lbl = 'ATLAS · clic/arrastrá';
     g.font = '700 8.5px "Space Grotesk", sans-serif';
+    const ltw = g.measureText(lbl).width + 10;
+    g.fillStyle = 'rgba(7, 12, 22, 0.88)';
+    g.beginPath();
+    g.roundRect(r.x + 3, r.y + r.h - 15, ltw, 13, 4);
+    g.fill();
+    g.fillStyle = '#f5d372';
     g.textAlign = 'left';
-    g.fillText('ATLAS · click/arrastrá', r.x + 4, r.y + r.h - 4);
+    g.fillText(lbl, r.x + 8, r.y + r.h - 5.5);
     g.restore();
   }
 

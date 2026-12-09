@@ -60,26 +60,26 @@ FRAGILIDAD = {
     SANTUARIO: 0.30, MURALLA: 0.25, MONUMENTO: 0.15, RUINA: 0.0,
 }
 
-SABER_MAXIMO = 4200.0
+SABER_MAXIMO = 38000.0
 NIVELES_SABER = [
     (0,   "en tinieblas"),
-    (10,  "primitivo"),
-    (25,  "incipiente"),
-    (45,  "instruido"),
-    (65,  "avanzado"),
-    (85,  "luminoso"),
-    (100, "omnisciente"),
+    (8,   "primitivo"),
+    (20,  "incipiente"),
+    (38,  "instruido"),
+    (58,  "avanzado"),
+    (78,  "luminoso"),
+    (95,  "omnisciente"),
 ]
 
 EDADES_BASE = [
     ("Primera Edad · Despertar", 0),
-    ("Segunda Edad · Los Cimientos", 65),
-    ("Tercera Edad · Las Rutas", 180),
-    ("Cuarta Edad · Los Cronistas", 400),
-    ("Quinta Edad · La Alquimia", 800),
-    ("Sexta Edad · Las Torres de Cristal", 1500),
-    ("Séptima Edad · El Equilibrio Astral", 2600),
-    ("Octava Edad · El Horizonte Abierto", 4200),
+    ("Segunda Edad · Los Cimientos", 220),
+    ("Tercera Edad · Las Rutas", 700),
+    ("Cuarta Edad · Los Cronistas", 1800),
+    ("Quinta Edad · La Alquimia", 4200),
+    ("Sexta Edad · Las Torres de Cristal", 9000),
+    ("Séptima Edad · El Equilibrio Astral", 18000),
+    ("Octava Edad · El Horizonte Abierto", 38000),
 ]
 ORDINALES = [
     "Novena", "Décima", "Undécima", "Duodécima",
@@ -91,7 +91,7 @@ EDADES = EDADES_BASE
 def umbral_edad(i: int) -> float:
     if i < len(EDADES_BASE):
         return float(EDADES_BASE[i][1])
-    return EDADES_BASE[-1][1] * (1.55 ** (i - len(EDADES_BASE) + 1))
+    return EDADES_BASE[-1][1] * (1.85 ** (i - len(EDADES_BASE) + 1))
 
 
 def nombre_edad(i: int) -> str:
@@ -1040,18 +1040,52 @@ class Mundo:
         return fac
 
     def _pulso_diplomatico(self) -> None:
-        """Evolución orgánica de relaciones, pactos y tensiones entre facciones."""
+        """Evolución orgánica de relaciones, pactos, escaramuzas de guerra y paces."""
         if self.tick % 18 != 0 or len(self.facciones) < 2:
             return
         nombres = list(self.facciones.keys())
         f1, f2 = self.rng.sample(nombres, 2)
         o1, o2 = self.facciones[f1], self.facciones[f2]
         # Afinidad ideológica + ruido no-determinista
-        compat = 6 if o1.ideologia == o2.ideologia else self.rng.randint(-12, 12)
-        pulso = int(self.rng.chaos_pulse(self.caos) * 18)
+        compat = 5 if o1.ideologia == o2.ideologia else self.rng.randint(-14, 12)
+        pulso = int(self.rng.chaos_pulse(self.caos) * 20)
+        tratado_prev = o1.tratados.get(f2)
         self.ajustar_diplomacia(f1, f2, compat + pulso)
         rel = o1.relaciones.get(f2, 0)
         ciudades = [l for l in self.lugares if l.get("ciudad") and not l.get("caida")]
+
+        # Si hay guerra vigente: posibilidad real de escaramuza o tratado de paz
+        if o1.tratados.get(f2) == "guerra":
+            if rel > -18 and self.rng.random() < 0.45:
+                o1.tratados.pop(f2, None)
+                o2.tratados.pop(f1, None)
+                self.registrar(
+                    "alianza",
+                    f"{f1} y {f2} firman un armisticio tras años de hostilidades.",
+                    importancia=78, dominio="politica",
+                    titular=f"Armisticio entre {f1} y {f2}",
+                )
+            elif len(self.vivos) > 20 and self.rng.random() < 0.22:
+                self.guerras += 1
+                caidos = self._batalla(f"conflicto entre {f1} y {f2}", radio=9)
+                self.recursos["oro"] = max(0.0, round(self.recursos.get("oro", 0.0) * 0.90, 1))
+                self.estabilidad = max(20.0, round(self.estabilidad - 7.5, 1))
+                for a in self.vivos:
+                    a.felicidad = max(15.0, a.felicidad - 5.5)
+                self.registrar(
+                    "guerra",
+                    f"Choque armado entre {f1} y {f2}: {caidos} bajas y desgaste en las arcas.",
+                    importancia=86, dominio="guerra",
+                    titular=f"Escaramuza entre {f1} y {f2}",
+                )
+        elif tratado_prev != "guerra" and o1.tratados.get(f2) == "guerra":
+            self.registrar(
+                "guerra",
+                f"Se rompe la diplomacia: {f1} declara hostilidades contra {f2}.",
+                importancia=88, dominio="guerra",
+                titular=f"Estalla la guerra: {f1} contra {f2}",
+            )
+
         if len(ciudades) >= 2:
             c1, c2 = self.rng.sample(ciudades, 2)
             if rel >= 55 and self.rng.random() < 0.35:
@@ -1061,7 +1095,7 @@ class Mundo:
                     color="#3dd9a8", etiqueta=f"Pacto {f1[:12]}",
                     intensidad=1.0, creado_tick=self.tick, expira_tick=self.tick + 16, estilo="arco",
                 ))
-            elif rel <= -55 and self.rng.random() < 0.35:
+            elif rel <= -55 and self.rng.random() < 0.45:
                 self.vectores.append(VectorVisual(
                     id=f"dip_{self.tick}_{self.rng.randrange(100, 999)}",
                     tipo="guerra", x1=c1["x"], y1=c1["y"], x2=c2["x"], y2=c2["y"],
@@ -1408,7 +1442,7 @@ class Mundo:
             a.accion = "trabajar"
             a.conocimiento += 0.08
 
-        a.conocimiento += 0.015
+        a.conocimiento += 0.008
         # Actualizar estado de ánimo para vectores/inspector
         if a.excentricidad > 68 and self.rng.random() < 0.2:
             a.estado_animo = "delirante"
@@ -1428,9 +1462,11 @@ class Mundo:
             return
         for a in self.vivos:
             for e in sagradas:
-                radio = 12 if e.tipo == MONUMENTO else 7
+                radio = 10 if e.tipo == MONUMENTO else 6
                 if abs(a.x - e.x) < radio and abs(a.y - e.y) < radio:
-                    a.fe = min(100.0, a.fe + (0.20 if e.tipo == MONUMENTO else 0.12))
+                    # Rendimiento decreciente cuando la fe ya es muy alta
+                    ganancia = (0.12 if e.tipo == MONUMENTO else 0.07) * max(0.15, (100.0 - a.fe) / 60.0)
+                    a.fe = min(100.0, a.fe + ganancia)
                     break
 
     def _saber_acumulado(self) -> None:
@@ -1455,13 +1491,30 @@ class Mundo:
         self.comida = max(0.0, min(self.comida - demanda * racion, 55.0 + 6.5 * len(vivos)))
         self.recursos["comida"] = round(self.comida, 1)
 
+        # Presiones reales: hacinamiento, guerras activas y entropía social (evita utopía plana en 100%)
+        en_guerra = any(
+            est == "guerra" for f in self.facciones.values() for est in (f.tratados or {}).values()
+        )
+        densidad = len(vivos) / max(1.0, float(self.techo_poblacion))
+        presion_hacin = max(0.0, (densidad - 0.65) * 0.42)
+        desgaste_guerra = 0.22 if en_guerra else 0.0
+        presion_caos = max(0.0, (self.caos - 0.58) * 0.28)
+
         for a in vivos:
             a.energia = max(0.0, min(100.0, a.energia - 0.85 + 2.55 * racion + efecto["energia"] * 3.0))
-            a.felicidad += (0.06 if racion > 0.8 else -0.35) + efecto["animo"] * 3.0
-            if a.felicidad > 92 and a.fe > 92 and racion > 0.9:
-                a.felicidad -= 0.08
+            # Homeostasis realista: tiende a un equilibrio dinámico en vez de clavarse en 100%
+            homeo_fel = (68.0 - a.felicidad) * 0.0085
+            homeo_fe = (64.0 - a.fe) * 0.0075
+            a.felicidad += (
+                (0.045 if racion > 0.8 else -0.38)
+                + efecto["animo"] * 2.8
+                + homeo_fel
+                - presion_hacin
+                - desgaste_guerra
+                - presion_caos
+            )
             a.felicidad = max(0.0, min(100.0, a.felicidad))
-            a.fe = max(0.0, min(100.0, a.fe - 0.03))
+            a.fe = max(0.0, min(100.0, a.fe - 0.05 + homeo_fe - (0.04 if self.caos > 0.7 else 0.0)))
             if racion > 0.7:
                 a.salud = min(100.0, a.salud + 0.12)
             else:
@@ -1472,6 +1525,27 @@ class Mundo:
                 self._morir(a)
                 causa = "de hambre" if racion < 0.6 else "de agotamiento"
                 self.registrar("muerte", f"{a.nombre} {a.linaje}, {a.oficio}, muere {causa}.", importancia=24)
+
+        # Mantenimiento anual real de infraestructura y desgaste económico (evita acumulación infinita)
+        if self.tick % cfg.DAYS_PER_YEAR == 0:
+            en_pie = sum(1 for e in self.edificios if e.tipo != RUINA)
+            ciudades_vivas = [l for l in self.lugares if l.get("ciudad") and not l.get("caida")]
+            coste_oro = en_pie * 0.9 + len(ciudades_vivas) * 6.0 + (28.0 if en_guerra else 0.0)
+            coste_mad = en_pie * 0.55
+            coste_pie = en_pie * 0.40
+            # Deterioro/desperdicio proporcional de excedentes acumulados + gastos fiscales
+            self.recursos["oro"] = max(0.0, round(self.recursos.get("oro", 0.0) * 0.92 - coste_oro, 1))
+            self.recursos["madera"] = max(0.0, round(self.recursos.get("madera", 0.0) * 0.90 - coste_mad, 1))
+            self.recursos["piedra"] = max(0.0, round(self.recursos.get("piedra", 0.0) * 0.91 - coste_pie, 1))
+            self.recursos["metal"] = max(0.0, round(self.recursos.get("metal", 0.0) * 0.93 - (8.0 if en_guerra else 1.5), 1))
+            self.recursos["cristal"] = max(0.0, round(self.recursos.get("cristal", 0.0) * 0.94, 1))
+            # Estabilidad social con homeostasis realista
+            obj_est = 76.0 - (12.0 if en_guerra else 0.0) - max(0.0, (self.caos - 0.5) * 24.0) - (8.0 if self.recursos["oro"] <= 1 else 0.0)
+            self.estabilidad = max(15.0, min(98.0, round(self.estabilidad + (obj_est - self.estabilidad) * 0.18, 1)))
+            for c in ciudades_vivas:
+                ce = float(c.get("estabilidad", 75.0))
+                pen_tam = max(0.0, (c.get("obras", 0) - 40) * 0.25)
+                c["estabilidad"] = max(20.0, min(98.0, round(ce + ((obj_est - pen_tam) - ce) * 0.15, 1)))
 
         self._reasignar_oficios(racion)
 
@@ -1614,7 +1688,8 @@ class Mundo:
                 e.tick = self.tick
                 self.reconstruidas += 1
                 puestas.append([e.x, e.y])
-            return f"{a.nombre} levanta {max(1, len(puestas))} obras monumentales en una sola generación."
+            n_ob = max(1, len(puestas))
+            return f"{a.nombre} levanta {n_ob} {'obra monumental' if n_ob == 1 else 'obras monumentales'} en una sola generación."
         if a.leyenda == "sanador":
             self.sanacion = min(0.6, self.sanacion + 0.25)
             for o in v:
@@ -1742,6 +1817,11 @@ class Mundo:
             return
         estilo = self.tipos_obra.get(tipo, {}).get("estilo", "")
         self.edificios.append(Edificio(tipo, x, y, self.tick, ciudad=ciudad_nom, estilo=estilo))
+        # Consumir materiales reales al construir
+        self.recursos["madera"] = max(0.0, round(self.recursos.get("madera", 0.0) - 4.0, 1))
+        self.recursos["piedra"] = max(0.0, round(self.recursos.get("piedra", 0.0) - 2.5, 1))
+        if tipo in (TEMPLO, BIBLIOTECA, MONUMENTO, MERCADO, PUERTO, TORRE):
+            self.recursos["oro"] = max(0.0, round(self.recursos.get("oro", 0.0) - 8.0, 1))
         self.cambios.append({"tick": self.tick, "tipo": "obra", "obra": tipo, "puntos": [[x, y]]})
         a.energia -= 10
         if tipo == TEMPLO:

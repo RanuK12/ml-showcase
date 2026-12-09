@@ -432,7 +432,11 @@ class AIBrain:
         for prov in orden:
             res: tuple[str, str] | None = None
             if prov == "gemini":
-                res = self._llamar_gemini(system, prompt, json_mode=json_mode, max_tokens=max_tokens)
+                # Probar hasta 2 llaves disponibles si la primera devuelve 429
+                for _ in range(min(2, max(1, len(self._keys.get("gemini", []))))):
+                    res = self._llamar_gemini(system, prompt, json_mode=json_mode, max_tokens=max_tokens)
+                    if res and res[0]:
+                        break
             elif prov == "groq":
                 res = self._llamar_openai_compat(
                     "groq",
@@ -444,11 +448,11 @@ class AIBrain:
                 res = self._llamar_openai_compat(
                     "openrouter",
                     "https://openrouter.ai/api/v1/chat/completions",
-                    "nex-agi/nex-n2.5-mini:free",
+                    "openrouter/free",
                     system, prompt, json_mode=False, max_tokens=max_tokens,
                 )
             elif prov == "ollama":
-                res = self._llamar_ollama(system, prompt, schema=ollama_schema, max_tokens=max_tokens)
+                res = self._llamar_ollama(system, prompt, schema=ollama_schema, max_tokens=max_tokens, timeout=12)
 
             if res and res[0]:
                 ms = int((time.monotonic() - t0) * 1000)
@@ -484,7 +488,7 @@ class AIBrain:
             "Inventás eventos completamente inéditos, memorables, originales y concretos en español rioplatense/neutro limpio. "
             "Prohibido clichés genéricos. Usá los placeholders literales {ciudad}, {faccion} y {agente} en la plantilla. "
             "Respondé EXCLUSIVAMENTE un objeto JSON válido con las claves exactas: "
-            "nombre (string <=54 chars), dominio (uno de: " + ", ".join(sorted(DOMINIOS)) + "), "
+            "nombre (string <=50 chars, SIN llaves como {ciudad}), dominio (uno de: " + ", ".join(sorted(DOMINIOS)) + "), "
             "logica (uno de: logica, extranha, absurda, cosmica), "
             "titular (string <=85 chars, estilo diario), "
             "plantilla (string <=230 chars con {ciudad}, {faccion}, {agente}), "
@@ -508,7 +512,8 @@ class AIBrain:
         if not item:
             return None, ""
 
-        nombre = str(item.get("nombre") or "").strip()[:58]
+        nombre = re.sub(r"\{[a-z_]+\}", "", str(item.get("nombre") or ""), flags=re.I)
+        nombre = " ".join(nombre.split()).strip(" ,;:-")[:54]
         plantilla = str(item.get("plantilla") or "").strip()[:240]
         titular = str(item.get("titular") or nombre).strip().strip('"«»').rstrip(".")[:92]
         dom = str(item.get("dominio") or ("absurdo" if forzar_absurdo else "cultura")).strip().lower()
@@ -520,9 +525,9 @@ class AIBrain:
         except (TypeError, ValueError):
             fuerza = 2
         try:
-            imp = max(62, min(95, int(item.get("importancia") or 80)))
+            imp = max(62, min(86, int(item.get("importancia") or 78)))
         except (TypeError, ValueError):
-            imp = 80
+            imp = 78
 
         if len(nombre) < 4 or len(plantilla) < 18 or _tiene_caracteres_ajenos(nombre + plantilla + titular):
             return None, ""
@@ -637,3 +642,24 @@ class AIBrain:
         if not tit or len(tit) > 125 or _tiene_caracteres_ajenos(tit):
             return "", ""
         return tit, prov
+
+    # ---------- 4. Informe Analítico Rápido para /stats ----------
+
+    def informe_inteligente(self, contexto: str, *, manual: bool = True) -> tuple[str, str]:
+        """Genera un análisis de 3-4 frases en español impecable (<1.2s con Gemini)."""
+        system = (
+            f"Sos el analista histórico de Mundo Ranuk ({cfg.SOBERANA} y {cfg.DIOS}). "
+            "Recibís estadísticas reales y redactás un diagnóstico conciso de 3 a 4 frases "
+            "en español impecable (con tildes correctas: ánimo, población, civilización), "
+            "sin listas ni encabezados. Devolvé SOLO JSON: {\"informe\": \"...\"}."
+        )
+        txt, prov = self.completar(
+            system, contexto + "\n\nRedactá el informe analítico breve.", json_mode=True, max_tokens=280, manual=manual
+        )
+        if not txt:
+            return "", ""
+        item = _extraer_json(txt)
+        inf = " ".join(str((item or {}).get("informe") or "").split()).strip()
+        if len(inf) < 40 or _tiene_caracteres_ajenos(inf):
+            return "", ""
+        return inf, prov

@@ -24,11 +24,12 @@ COLUMNAS = [
     "edad_media", "esperanza_vida", "racion", "cohesion", "especializacion",
     "reconstruidas", "techo_obras", "techo_poblacion", "saber_absoluto",
     "resistencia", "rendimiento", "lider", "leyendas", "ciudades_pico",
+    "caos", "oro", "arcos", "eventos_inventados", "reliquias",
 ]
 
 
 _DECIMALES = {"devocion", "felicidad", "saber", "edad_media",
-              "esperanza_vida", "racion", "cohesion", "rendimiento"}
+              "esperanza_vida", "racion", "cohesion", "rendimiento", "caos"}
 _TEXTO = {"lider"}
 
 
@@ -73,6 +74,11 @@ def _fila(snap: dict[str, Any]) -> dict[str, Any]:
         "ciudades_pico": max([l.get("pico_obras", 0)
                               for l in snap.get("lugares", [])
                               if l.get("ciudad")] or [0]),
+        "caos": round(float(snap.get("caos", 0.5)) * 100.0, 1),
+        "oro": int((snap.get("recursos") or {}).get("oro", 0)),
+        "arcos": len(snap.get("arcos", [])),
+        "eventos_inventados": int(snap.get("eventos_inventados", 0)),
+        "reliquias": len(snap.get("reliquias", [])),
     }
 
 

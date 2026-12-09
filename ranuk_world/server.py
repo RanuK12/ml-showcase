@@ -732,10 +732,16 @@ class Handler(BaseHTTPRequestHandler):
             filas = SIM.historia.leer()
             res = stats.resumen_numerico(filas)
             texto_ia = ""
+            proveedor_ia = ""
             if params.get("ia", "1") != "0" and res:
-                texto_ia = chronicle.informe_sociedad(stats.contexto_para_modelo(res))
+                ctx_txt = stats.contexto_para_modelo(res)
+                if SIM.ai.modo == "hibrido":
+                    texto_ia, proveedor_ia = SIM.ai.informe_inteligente(ctx_txt, manual=True)
+                if not texto_ia:
+                    texto_ia = chronicle.informe_sociedad(ctx_txt, timeout=14)
+                    proveedor_ia = "ollama" if texto_ia else ""
             self._json({
-                "resumen": res, "informe": texto_ia,
+                "resumen": res, "informe": texto_ia, "proveedor": proveedor_ia,
                 "texto": chronicle.parte_estadistico(res, texto_ia),
             })
             return
@@ -840,6 +846,17 @@ class Handler(BaseHTTPRequestHandler):
         self._responder(404, b"no existe", "text/plain")
 
 
+class _QuietHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+
+    def handle_error(self, request, client_address) -> None:
+        import sys
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        super().handle_error(request, client_address)
+
+
 def crear_servidor(
     port: int | None = None,
     tick_seconds: float | None = None,
@@ -849,7 +866,7 @@ def crear_servidor(
     global SIM
     SIM = Simulacion(Store(db_path), tick_seconds=tick_seconds, tg_dry_run=tg_dry_run)
     SIM.arrancar()
-    httpd = ThreadingHTTPServer((cfg.HOST, cfg.PORT if port is None else port), Handler)
+    httpd = _QuietHTTPServer((cfg.HOST, cfg.PORT if port is None else port), Handler)
     httpd.daemon_threads = True
     return httpd, SIM
 

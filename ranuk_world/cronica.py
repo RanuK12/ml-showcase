@@ -41,9 +41,8 @@ LEYENDAS = {
     },
 }
 
-# Uno cada tantos nacimientos. Con ~550 nacimientos por civilizacion de 250 años
-# esto da dos o tres figuras por civilizacion: raras, no imposibles.
-RAREZA = 190
+# Uno cada ~95 nacimientos para que cada siglo tenga 3-5 figuras memorables.
+RAREZA = 95
 
 
 def sortear_leyenda(rng: random.Random) -> str | None:

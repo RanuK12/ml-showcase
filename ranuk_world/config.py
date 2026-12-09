@@ -76,8 +76,8 @@ BOSQUE_NUCLEOS_POR_CICLO = 5
 
 # --- Telegram Hub Proactivo ---
 TELEGRAM_ENABLED_DEFAULT = os.environ.get("RANUK_WORLD_TG_AUTO", "1") == "1"
-TELEGRAM_MIN_IMPORTANCIA = int(os.environ.get("RANUK_WORLD_TG_MIN_IMP", "78"))
-TELEGRAM_COOLDOWN_SECONDS = int(os.environ.get("RANUK_WORLD_TG_COOLDOWN", "240"))
+TELEGRAM_MIN_IMPORTANCIA = int(os.environ.get("RANUK_WORLD_TG_MIN_IMP", "84"))
+TELEGRAM_COOLDOWN_SECONDS = int(os.environ.get("RANUK_WORLD_TG_COOLDOWN", "600"))
 TELEGRAM_CATEGORIAS_DEFAULT = [
     "cosmos", "guerra", "historia", "catastrofe", "paradoja",
     "absurdo", "politica", "mito", "arco", "era", "dios",
