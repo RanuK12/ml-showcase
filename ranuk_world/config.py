@@ -33,9 +33,10 @@ NO_DETERMINISTA = os.environ.get("RANUK_WORLD_DETERMINISTA", "0") != "1"
 CAOS_INICIAL = float(os.environ.get("RANUK_WORLD_CAOS", "0.48"))  # 0.0 calma .. 1.0 delirio
 EVENTO_PROB_BASE = float(os.environ.get("RANUK_WORLD_EVENTO_PROB", "0.28"))  # por tick
 EVENTO_MUTAR_CADA = int(os.environ.get("RANUK_WORLD_MUTAR_CADA", "22"))  # crea nuevos eventos solo
-ARCO_PROB_BASE = float(os.environ.get("RANUK_WORLD_ARCO_PROB", "0.045"))
+ARCO_PROB_BASE = float(os.environ.get("RANUK_WORLD_ARCO_PROB", "0.075"))
 MAX_ARCOS_ACTIVOS = 5
 MAX_CIUDADES = 14
+MAX_FACCIONES = 8
 MIN_DIST_CIUDADES = 9
 
 # --- Narrativa local (coste $0.00) ---

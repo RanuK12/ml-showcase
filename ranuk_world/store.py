@@ -63,6 +63,7 @@ class Store:
             self._con.executescript(_ESQUEMA)
             self._migrar_cronica_v4()
             self._con.commit()
+        self._inserts_cronica = 0
 
     def _migrar_cronica_v4(self) -> None:
         cols = {
@@ -152,8 +153,19 @@ class Store:
                     ev.get("y"),
                 ),
             )
+            self._inserts_cronica += 1
+            if self._inserts_cronica % 200 == 0:
+                self._podar_cronica_unlocked()
             self._con.commit()
             return int(cur.lastrowid)
+
+    def _podar_cronica_unlocked(self, max_rutina: int = 4000) -> None:
+        """Conserva todos los hitos históricos (importancia >= 70) y poda rutina muy antigua."""
+        self._con.execute(
+            "DELETE FROM cronica WHERE importancia < 70 AND id NOT IN "
+            "(SELECT id FROM cronica WHERE importancia < 70 ORDER BY id DESC LIMIT ?)",
+            (max_rutina,),
+        )
 
     def poner_titular(self, evento_id: int, titular: str) -> None:
         with self._lock:

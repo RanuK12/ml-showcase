@@ -183,7 +183,7 @@ CONDUCTAS = {
 
 _COLGANTES = {
     "de", "del", "la", "las", "el", "los", "un", "una", "y", "o",
-    "en", "con", "por", "para", "al", "a", "que",
+    "en", "con", "por", "para", "al", "a", "que", "se", "su", "es", "le",
 }
 _RUIDO = {
     "el", "la", "los", "las", "un", "una", "de", "del", "a", "al",
@@ -1021,7 +1021,23 @@ class Mundo:
         elif nuevo <= -55 and o1.tratados.get(f2) != "guerra":
             o1.tratados[f2] = o2.tratados[f1] = "guerra"
 
+    def _podar_facciones_vacias(self) -> None:
+        """Elimina facciones sin habitantes vivos (nunca borra la facción inicial)."""
+        activas = {a.faccion for a in self.vivos}
+        muertas = [k for k in list(self.facciones) if k != FACCION_INICIAL and k not in activas]
+        for m in muertas:
+            self.facciones.pop(m, None)
+            for f in self.facciones.values():
+                f.relaciones.pop(m, None)
+                f.tratados.pop(m, None)
+        if muertas:
+            vivas_set = set(self.facciones)
+            self.gremios = [g for g in self.gremios if g["nombre"] in vivas_set]
+
     def fundar_faccion_emergente(self, lider_agente: Agente | None = None) -> Faccion:
+        self._podar_facciones_vacias()
+        if len(self.facciones) >= cfg.MAX_FACCIONES:
+            return self.rng.choice(list(self.facciones.values()))
         pref = self.rng.choice(["Orden", "Liga", "Círculo", "Hermandad", "Pacto", "Vanguardia", "Sindicato"])
         suf = self.rng.choice([
             "del Cristal", "de la Bruma", "del Alba", "de los Espejos",
@@ -1177,7 +1193,9 @@ class Mundo:
         reg["origen"] = ev.get("origen", "combinatorio" if ev.get("es_combinatorio") else "nucleo")
 
         # ¿Nace un Arco Narrativo multi-etapa?
-        prob_arco = cfg.ARCO_PROB_BASE * (1.8 if ev.get("puede_iniciar_arco") else 0.7) * (0.7 + self.caos)
+        activos_arcos = len(self.event_engine.arcos)
+        mult_vacio = 2.6 if activos_arcos == 0 else (1.3 if activos_arcos == 1 else 0.7)
+        prob_arco = cfg.ARCO_PROB_BASE * mult_vacio * (1.7 if ev.get("puede_iniciar_arco") else 0.8) * (0.7 + self.caos)
         if forzar_arco or self.rng.random() < prob_arco:
             arco = self.event_engine.iniciar_arco(ev, self.rng, {**ctx, "x": res["x"], "y": res["y"]}, self.tick)
             if arco:
@@ -1491,30 +1509,35 @@ class Mundo:
         self.comida = max(0.0, min(self.comida - demanda * racion, 55.0 + 6.5 * len(vivos)))
         self.recursos["comida"] = round(self.comida, 1)
 
-        # Presiones reales: hacinamiento, guerras activas y entropía social (evita utopía plana en 100%)
-        en_guerra = any(
-            est == "guerra" for f in self.facciones.values() for est in (f.tratados or {}).values()
-        )
+        # Presiones reales: hacinamiento, guerras activas, arcas vacías e inestabilidad
+        guerras_activas = sum(
+            1 for f in self.facciones.values() for est in (f.tratados or {}).values() if est == "guerra"
+        ) // 2
+        en_guerra = guerras_activas > 0
         densidad = len(vivos) / max(1.0, float(self.techo_poblacion))
-        presion_hacin = max(0.0, (densidad - 0.65) * 0.42)
-        desgaste_guerra = 0.22 if en_guerra else 0.0
-        presion_caos = max(0.0, (self.caos - 0.58) * 0.28)
+        presion_hacin = max(0.0, (densidad - 0.62) * 0.45)
+        desgaste_guerra = min(0.65, guerras_activas * 0.16)
+        presion_caos = max(0.0, (self.caos - 0.52) * 0.34)
+        presion_fiscal = 0.18 if self.recursos.get("oro", 0.0) < 15.0 else 0.0
+        presion_inest = max(0.0, (62.0 - self.estabilidad) * 0.014)
 
         for a in vivos:
             a.energia = max(0.0, min(100.0, a.energia - 0.85 + 2.55 * racion + efecto["energia"] * 3.0))
-            # Homeostasis realista: tiende a un equilibrio dinámico en vez de clavarse en 100%
-            homeo_fel = (68.0 - a.felicidad) * 0.0085
-            homeo_fe = (64.0 - a.fe) * 0.0075
+            # Homeostasis realista hacia ~66% para evitar utopía plana perpetua en 100%
+            homeo_fel = (66.0 - a.felicidad) * 0.022
+            homeo_fe = (64.0 - a.fe) * 0.018
             a.felicidad += (
-                (0.045 if racion > 0.8 else -0.38)
-                + efecto["animo"] * 2.8
+                (0.03 if racion > 0.8 else -0.42)
+                + efecto["animo"] * 2.6
                 + homeo_fel
                 - presion_hacin
                 - desgaste_guerra
                 - presion_caos
+                - presion_fiscal
+                - presion_inest
             )
             a.felicidad = max(0.0, min(100.0, a.felicidad))
-            a.fe = max(0.0, min(100.0, a.fe - 0.05 + homeo_fe - (0.04 if self.caos > 0.7 else 0.0)))
+            a.fe = max(0.0, min(100.0, a.fe - 0.06 + homeo_fe - (0.08 if self.caos > 0.68 else 0.0)))
             if racion > 0.7:
                 a.salud = min(100.0, a.salud + 0.12)
             else:
@@ -1526,26 +1549,35 @@ class Mundo:
                 causa = "de hambre" if racion < 0.6 else "de agotamiento"
                 self.registrar("muerte", f"{a.nombre} {a.linaje}, {a.oficio}, muere {causa}.", importancia=24)
 
-        # Mantenimiento anual real de infraestructura y desgaste económico (evita acumulación infinita)
+        # Balance fiscal anual: recaudación comercial + mantenimiento real + consolidación de facciones
         if self.tick % cfg.DAYS_PER_YEAR == 0:
+            self._podar_facciones_vacias()
             en_pie = sum(1 for e in self.edificios if e.tipo != RUINA)
+            mercados = sum(1 for e in self.edificios if e.tipo == MERCADO)
+            puertos = sum(1 for e in self.edificios if e.tipo == PUERTO)
             ciudades_vivas = [l for l in self.lugares if l.get("ciudad") and not l.get("caida")]
-            coste_oro = en_pie * 0.9 + len(ciudades_vivas) * 6.0 + (28.0 if en_guerra else 0.0)
-            coste_mad = en_pie * 0.55
-            coste_pie = en_pie * 0.40
-            # Deterioro/desperdicio proporcional de excedentes acumulados + gastos fiscales
-            self.recursos["oro"] = max(0.0, round(self.recursos.get("oro", 0.0) * 0.92 - coste_oro, 1))
-            self.recursos["madera"] = max(0.0, round(self.recursos.get("madera", 0.0) * 0.90 - coste_mad, 1))
-            self.recursos["piedra"] = max(0.0, round(self.recursos.get("piedra", 0.0) * 0.91 - coste_pie, 1))
-            self.recursos["metal"] = max(0.0, round(self.recursos.get("metal", 0.0) * 0.93 - (8.0 if en_guerra else 1.5), 1))
-            self.recursos["cristal"] = max(0.0, round(self.recursos.get("cristal", 0.0) * 0.94, 1))
+
+            # Recaudación comercial anual (modulada por estabilidad y paz)
+            factor_com = max(0.35, (self.estabilidad / 80.0) * (0.78 if en_guerra else 1.12))
+            recaudacion_oro = (mercados * 15.0 + puertos * 11.0 + len(ciudades_vivas) * 9.0) * factor_com
+            coste_oro = en_pie * 0.45 + len(ciudades_vivas) * 4.5 + (24.0 * min(3, guerras_activas))
+            coste_mad = en_pie * 0.45
+            coste_pie = en_pie * 0.35
+
+            oro_nuevo = (self.recursos.get("oro", 0.0) + recaudacion_oro - coste_oro) * 0.95
+            self.recursos["oro"] = max(0.0, round(oro_nuevo, 1))
+            self.recursos["madera"] = max(0.0, round(self.recursos.get("madera", 0.0) * 0.92 - coste_mad, 1))
+            self.recursos["piedra"] = max(0.0, round(self.recursos.get("piedra", 0.0) * 0.93 - coste_pie, 1))
+            self.recursos["metal"] = max(0.0, round(self.recursos.get("metal", 0.0) * 0.94 - (6.0 if en_guerra else 1.5), 1))
+            self.recursos["cristal"] = max(0.0, round(self.recursos.get("cristal", 0.0) * 0.95, 1))
+
             # Estabilidad social con homeostasis realista
-            obj_est = 76.0 - (12.0 if en_guerra else 0.0) - max(0.0, (self.caos - 0.5) * 24.0) - (8.0 if self.recursos["oro"] <= 1 else 0.0)
-            self.estabilidad = max(15.0, min(98.0, round(self.estabilidad + (obj_est - self.estabilidad) * 0.18, 1)))
+            obj_est = 76.0 - min(22.0, guerras_activas * 7.0) - max(0.0, (self.caos - 0.5) * 24.0) - (8.0 if self.recursos["oro"] <= 10 else 0.0)
+            self.estabilidad = max(18.0, min(96.0, round(self.estabilidad + (obj_est - self.estabilidad) * 0.18, 1)))
             for c in ciudades_vivas:
                 ce = float(c.get("estabilidad", 75.0))
-                pen_tam = max(0.0, (c.get("obras", 0) - 40) * 0.25)
-                c["estabilidad"] = max(20.0, min(98.0, round(ce + ((obj_est - pen_tam) - ce) * 0.15, 1)))
+                pen_tam = max(0.0, (c.get("obras", 0) - 40) * 0.22)
+                c["estabilidad"] = max(22.0, min(96.0, round(ce + ((obj_est - pen_tam) - ce) * 0.15, 1)))
 
         self._reasignar_oficios(racion)
 
@@ -2346,6 +2378,9 @@ class Mundo:
         return f"Ley promulgada bajo {cfg.SOBERANA}: «{texto}»"
 
     def acc_fundar_gremio(self, nombre: str, proposito: str = "", **_) -> str | None:
+        self._podar_facciones_vacias()
+        if len(self.facciones) >= cfg.MAX_FACCIONES:
+            return None
         nombre = _recortar(nombre or "", 50)
         if not nombre or _muy_parecido(nombre, [g["nombre"] for g in self.gremios]):
             return None
@@ -2398,7 +2433,10 @@ class Mundo:
 
     def acc_nombrar_era(self, nombre: str, **_) -> str | None:
         nombre = _recortar(nombre or "", 44)
+        low = nombre.lower()
         if not nombre or self.nombres_edad.get(self.indice_edad):
+            return None
+        if ("época" in low or "epoca" in low) and "edad" in low:
             return None
         if _muy_parecido(nombre, list(self.nombres_edad.values())):
             return None
@@ -2715,13 +2753,15 @@ class Mundo:
         delta = signo * fuerza * 0.055
         for a in agentes:
             if sobre == "fe":
-                a.fe = max(0.0, min(100.0, a.fe + delta * 3))
+                escala = max(0.06, (100.0 - a.fe) / 50.0) if delta > 0 else 1.0
+                a.fe = max(0.0, min(100.0, a.fe + delta * 2.2 * escala))
             elif sobre == "felicidad":
-                a.felicidad = max(0.0, min(100.0, a.felicidad + delta * 3))
+                escala = max(0.06, (100.0 - a.felicidad) / 50.0) if delta > 0 else 1.0
+                a.felicidad = max(0.0, min(100.0, a.felicidad + delta * 2.2 * escala))
             elif sobre == "energia":
                 a.energia = max(0.0, min(100.0, a.energia + delta * 2))
             elif sobre == "conocimiento":
-                a.conocimiento = max(0.0, a.conocimiento + delta)
+                a.conocimiento = max(0.0, a.conocimiento + delta * 0.65)
             elif sobre == "mortalidad" and signo > 0 and self.rng.random() < 0.0003 * fuerza:
                 a.vivo = False
                 self.muertes += 1

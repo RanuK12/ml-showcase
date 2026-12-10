@@ -44,28 +44,32 @@ except Exception:
 
 
 def _clasificar(m: Mundo, snap_inicial: dict[str, Any]) -> str:
-    """Decide en que futuro cayo este fork."""
+    """Decide en que futuro cayo este fork (compatible tanto con snapshot() como con to_dict())."""
     pob = len(m.vivos)
     edificios = len(m.edificios)
     ruinas = sum(1 for e in m.edificios if e.tipo == "ruina")
     en_pie = edificios - ruinas
     fel = m.felicidad_media
     dev = m.devocion
+    est = getattr(m, "estabilidad", 70.0)
     saber = m.saber_absoluto
-    saber0 = snap_inicial.get("saber_absoluto", 0) or 1
-    pob0 = snap_inicial.get("poblacion", 10) or 10
-    edif0 = len(snap_inicial.get("edificios", [])) or 1
+
+    ag0 = snap_inicial.get("agentes") or []
+    pob0 = snap_inicial.get("poblacion") or len(ag0) or 10
+    saber0 = snap_inicial.get("saber_absoluto") or sum(float(a.get("conocimiento", 0)) for a in ag0) or 1.0
+    edif0_list = snap_inicial.get("edificios") or []
+    edif0 = sum(1 for e in edif0_list if (e.get("tipo") or e.get("t")) != "ruina") or 1
 
     if pob <= 0:
         return "extincion"
     if pob <= 3 or en_pie <= 1:
         return "colapso"
-    if pob < pob0 * 0.6 or en_pie < max(2, edif0 * 0.4):
+    if pob < pob0 * 0.78 or en_pie < max(2, edif0 * 0.65) or est < 30.0:
         return "colapso"
-    if (fel > 75 and dev > 70 and saber > saber0 * 1.25
-            and en_pie > 10 and pob > pob0 * 0.9):
+    if (fel >= 76 and dev >= 70 and est >= 58 and saber > saber0 * 1.012
+            and en_pie > 10 and pob >= pob0 * 0.96 and ruinas <= max(6, en_pie * 0.08)):
         return "edad_dorada"
-    if pob > pob0 * 1.15 and en_pie > edif0 * 1.05:
+    if pob > pob0 * 1.04 or (en_pie > edif0 * 1.03 and fel >= 60):
         return "crecimiento"
     return "estancamiento"
 

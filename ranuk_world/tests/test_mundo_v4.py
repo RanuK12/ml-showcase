@@ -338,3 +338,30 @@ def test_historia_v4_columnas_y_migracion():
         f0 = filas[0]
         for col in ("caos", "oro", "arcos", "eventos_inventados", "reliquias"):
             assert col in f0
+
+
+def test_quantum_clasificar_no_usa_saber0_uno_con_to_dict():
+    from ranuk_world.quantum_sim import _clasificar
+
+    m = Mundo(semilla=123, determinista=True)
+    for a in m.vivos:
+        a.conocimiento = 500.0
+        a.felicidad = 65.0
+        a.fe = 65.0
+    m.estabilidad = 48.0
+    d0 = m.to_dict()
+    # Sin crecer saber ni superar estabilidad/felicidad de edad dorada, NO debe clasificar como edad_dorada
+    cat = _clasificar(m, d0)
+    assert cat != "edad_dorada", f"Clasificó erróneamente como {cat} con to_dict()"
+
+
+def test_tope_facciones_y_poda_vacias():
+    from ranuk_world import config as cfg
+
+    m = Mundo(semilla=321, determinista=True)
+    for i in range(15):
+        m.acc_fundar_gremio(f"Orden de Prueba {i}", "propósito")
+    assert len(m.facciones) <= cfg.MAX_FACCIONES
+
+    # Rechazar nombres redundantes tipo 'Época Décima Edad'
+    assert m.acc_nombrar_era("Época Décima Edad") is None

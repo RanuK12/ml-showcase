@@ -102,6 +102,7 @@ class AIBrain:
         self._fuentes: list[str] = []
         self._backoff_hasta: dict[str, float] = {}
         self._rr: dict[str, int] = {"gemini": 0, "groq": 0, "openrouter": 0}
+        self._prov_rr: int = 0
         self._llamadas_ts: deque[float] = deque()
 
         # Configuración persistida
@@ -333,7 +334,7 @@ class AIBrain:
             txt = "".join(str(p.get("text") or "") for p in parts).strip()
             return (txt, modelo) if txt else None
         except urllib.error.HTTPError as e:
-            espera = 180 if e.code in (429, 403) else 300 if e.code == 401 else 60
+            espera = 420 if e.code == 429 else 240 if e.code == 403 else 600 if e.code == 401 else 60
             self._penalizar_slot(slot, "gemini", espera, f"HTTP {e.code}")
             return None
         except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError) as e:
@@ -428,7 +429,15 @@ class AIBrain:
             return "", ""
 
         t0 = time.monotonic()
-        orden = ["ollama"] if self.modo == "local" else ["gemini", "groq", "openrouter", "ollama"]
+        if self.modo == "local":
+            orden = ["ollama"]
+        else:
+            # Balancear Gemini y Groq en round-robin para evitar saturar la cuota RPM de Gemini
+            with self._lock:
+                empezar_groq = (self._prov_rr % 2 == 1) and bool(self._keys.get("groq"))
+                self._prov_rr += 1
+            orden = (["groq", "gemini", "openrouter", "ollama"] if empezar_groq
+                     else ["gemini", "groq", "openrouter", "ollama"])
         for prov in orden:
             res: tuple[str, str] | None = None
             if prov == "gemini":
@@ -477,6 +486,8 @@ class AIBrain:
         reliquias = [r["nombre"] for r in snap.get("reliquias", [])][-3:]
         lider = (snap.get("lider") or {}).get("nombre", "")
         recientes = [e.get("titular", "") for e in snap.get("eventos_recientes", [])[-4:] if e.get("titular")]
+        with self._lock:
+            prev_ai = [c.get("nombre", "") for c in self.ultimas_creaciones[-8:] if c.get("nombre")]
 
         tono_extra = (
             "TIENE que ser deliciosamente ABSURDO, surrealista o paradójico (con humor seco y serio de crónica oficial)."
@@ -486,14 +497,15 @@ class AIBrain:
         system = (
             f"Sos el motor de invención emergente de Mundo Ranuk, bajo la ley de {cfg.SOBERANA} y el dios {cfg.DIOS}. "
             "Inventás eventos completamente inéditos, memorables, originales y concretos en español rioplatense/neutro limpio. "
-            "Prohibido clichés genéricos. Usá los placeholders literales {ciudad}, {faccion} y {agente} en la plantilla. "
+            "Prohibido clichés genéricos y prohibido repetir fórmulas como 'Inversión de Mareas' o sustantivos ya usados abajo. "
+            "Usá los placeholders literales {ciudad}, {faccion} y {agente} en la plantilla. "
             "Respondé EXCLUSIVAMENTE un objeto JSON válido con las claves exactas: "
             "nombre (string <=50 chars, SIN llaves como {ciudad}), dominio (uno de: " + ", ".join(sorted(DOMINIOS)) + "), "
             "logica (uno de: logica, extranha, absurda, cosmica), "
             "titular (string <=85 chars, estilo diario), "
             "plantilla (string <=230 chars con {ciudad}, {faccion}, {agente}), "
             "sobre (uno de: " + ", ".join(_SOBRE_VALIDOS) + "), "
-            "signo ('sube' o 'baja'), fuerza (1, 2 o 3), importancia (entero 65..94)."
+            "signo ('sube' o 'baja'), fuerza (1, 2 o 3), importancia (entero 65..86)."
         )
         prompt = (
             f"Estado actual del mundo (Año {anio}, Era '{snap.get('era', 'Primera Edad')}'):\n"
@@ -502,6 +514,7 @@ class AIBrain:
             f"- Facciones: {', '.join(facciones) or 'Fieles de Ranukita'}\n"
             f"- Líder: {lider or 'ninguno'} · Reliquias: {', '.join(reliquias) or 'ninguna'}\n"
             f"- Últimos hechos (NO repetir temática): {' | '.join(recientes) or 'recién inicia'}\n"
+            + (f"- Eventos IA previos (PROHIBIDO repetir estructura o palabras clave): {' | '.join(prev_ai)}\n" if prev_ai else "")
             + (f"- Foco geográfico señalado en el mapa: ({zona[0]:.0f}, {zona[1]:.0f})\n" if zona else "")
             + f"{tono_extra}\nDevolvé solo el JSON."
         )
