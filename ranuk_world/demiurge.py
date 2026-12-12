@@ -68,8 +68,8 @@ ESQUEMA = {
                 "type": "object",
                 "properties": {
                     "accion": {"type": "string", "enum": sorted(ACCIONES_VALIDAS)},
-                    "valor": {"type": "string", "maxLength": 90},
-                    "detalle": {"type": "string", "maxLength": 90},
+                    "valor": {"type": "string", "maxLength": 140},
+                    "detalle": {"type": "string", "maxLength": 140},
                     "sobre": {"type": "string", "enum": list(SOBRE)},
                     "signo": {"type": "string", "enum": ["sube", "baja"]},
                     "fuerza": {"type": "integer", "minimum": 1, "maximum": 3},

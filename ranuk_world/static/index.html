@@ -139,6 +139,21 @@
   }
   #toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+  /* Mini-dock 3D flotante (evita desborde de la barra inferior a 1440px) */
+  #dock-3d {
+    position: absolute; bottom: 58px; left: 12px; z-index: 32;
+    display: none; align-items: center; gap: 4px; padding: 4px 6px;
+    border-radius: 999px; background: var(--glass); border: 1px solid rgba(100,200,240,0.4);
+    backdrop-filter: blur(10px); box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+  }
+  #dock-3d.visible { display: inline-flex; }
+  .char-card { padding: 9px 11px; border-radius: 10px; background: var(--panel); border: 1px solid var(--borde); display: flex; flex-direction: column; gap: 5px; }
+  .char-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .char-name { font: 700 12px var(--font-display); color: #f6e7c1; }
+  .char-meta { font-size: 10.5px; color: var(--dim); line-height: 1.4; }
+  .char-bio { font-size: 11px; color: #dbe7f5; line-height: 1.48; background: rgba(100,200,240,0.06); border-left: 2px solid var(--celeste); padding: 6px 8px; border-radius: 0 6px 6px 0; }
+  .char-actions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+
   /* Barra inferior flotante */
   #barra-inferior {
     position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 30;
@@ -226,13 +241,14 @@
 
   /* Tabs */
   .tabs {
-    display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px;
-    padding: 6px 8px 0; border-bottom: 1px solid var(--borde); flex-shrink: 0;
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px;
+    padding: 6px 6px 0; border-bottom: 1px solid var(--borde); flex-shrink: 0;
   }
   .tab-btn {
     background: transparent; border: none; border-bottom: 2px solid transparent;
-    color: var(--dim); font: 600 10px/1.2 var(--font-display); padding: 8px 2px;
-    cursor: pointer; letter-spacing: 0.02em; text-transform: uppercase; transition: all 0.15s;
+    color: var(--dim); font: 600 9px/1.2 var(--font-display); padding: 8px 1px;
+    cursor: pointer; letter-spacing: 0.01em; text-transform: uppercase; transition: all 0.15s;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .tab-btn:hover { color: var(--txt); }
   .tab-btn.activo { color: var(--oro); border-bottom-color: var(--oro); background: rgba(232,184,86,0.06); }
@@ -418,6 +434,14 @@
     </div>
   </div>
 
+  <!-- Mini-dock exclusivo 3D -->
+  <div id="dock-3d">
+    <span style="font:700 9.5px var(--font-display);color:var(--celeste);padding:0 4px">3D</span>
+    <button class="btn" onclick="window._orbitarIzq && window._orbitarIzq()" title="Rotar izquierda (Q)">⟲</button>
+    <button class="btn" onclick="window._orbitarDer && window._orbitarDer()" title="Rotar derecha (E)">⟳</button>
+    <button class="btn" onclick="window._toggleVistaHorizontal && window._toggleVistaHorizontal()" title="Cambiar ángulo vertical">📐 Ángulo</button>
+  </div>
+
   <!-- Barra Inferior -->
   <div id="barra-inferior">
     <div class="ctrl-row">
@@ -436,9 +460,6 @@
         <button class="btn" onclick="camSeguir('lider')" title="Seguir líder">👑</button>
         <button class="btn" onclick="camSeguir('ciudad')" title="Ir a capital">🏰</button>
         <button class="btn" id="btn-ctrl-mode" onclick="ciclarModoControl()" title="Alternar modo de scroll entre Auto, Trackpad Mac y Mouse">🖱 Auto</button>
-        <button class="btn" id="btn-3d-rotl" style="display:none" onclick="window._orbitarIzq && window._orbitarIzq()" title="Rotar izquierda (Q)">⟲</button>
-        <button class="btn" id="btn-3d-rotr" style="display:none" onclick="window._orbitarDer && window._orbitarDer()" title="Rotar derecha (E)">⟳</button>
-        <button class="btn" id="btn-3d-tilt" style="display:none" onclick="window._toggleVistaHorizontal && window._toggleVistaHorizontal()" title="Cambiar ángulo vertical">📐</button>
       </div>
       <div class="ctrl-group">
         <button class="btn violeta" onclick="dispararEvento({})" title="Disparar evento aleatorio ya">🎲 Evento</button>
@@ -465,6 +486,7 @@
   <div class="tabs">
     <button class="tab-btn activo" data-tab="cronica" onclick="cambiarTab('cronica')">Crónica</button>
     <button class="tab-btn" data-tab="eventos" onclick="cambiarTab('eventos')">Eventos</button>
+    <button class="tab-btn" data-tab="personajes" onclick="cambiarTab('personajes')">Gente</button>
     <button class="tab-btn" data-tab="mundo" onclick="cambiarTab('mundo')">Mundo</button>
     <button class="tab-btn" data-tab="telegram" onclick="cambiarTab('telegram')">Telegram</button>
     <button class="tab-btn" data-tab="hacedor" onclick="cambiarTab('hacedor')">Hacedor</button>
@@ -510,6 +532,19 @@
 
     <div class="sec-title"><span>Eventos Auto-Inventados por el Mundo</span><span id="cnt-inventados">0</span></div>
     <div id="lista-blueprints" style="display:flex;flex-direction:column;gap:6px"></div>
+  </div>
+
+  <!-- TAB 2.5: SALÓN DE PERSONAJES & HISTORIA -->
+  <div class="tab-panel" id="tab-personajes">
+    <div class="filter-bar" id="filtros-personajes">
+      <button class="f-chip activo" onclick="setFiltroPersonajes('vivos', this)">🌟 Vivos</button>
+      <button class="f-chip" onclick="setFiltroPersonajes('leyendas', this)">⭐ Leyendas</button>
+      <button class="f-chip" onclick="setFiltroPersonajes('mandatos', this)">👑 Dinastías</button>
+      <button class="f-chip" onclick="setFiltroPersonajes('linajes', this)">🧬 Linajes</button>
+    </div>
+    <div id="salon-personajes" style="display:flex;flex-direction:column;gap:8px">
+      <div class="card" style="color:var(--dim);font-size:11px">Cargando Salón de Personajes...</div>
+    </div>
   </div>
 
   <!-- TAB 3: MUNDO -->
@@ -650,6 +685,8 @@
     <div class="layer-row"><span>🌊 Ríos vectoriales con corriente</span><input type="checkbox" checked onchange="motor.setCapa('rios', this.checked)"></div>
     <div class="layer-row"><span>🛤 Red de comercio y diplomacia</span><input type="checkbox" checked onchange="motor.setCapa('rutas_comercio', this.checked)"></div>
     <div class="layer-row"><span>⚡ Vectores de eventos y anomalías</span><input type="checkbox" checked onchange="motor.setCapa('vectores', this.checked)"></div>
+    <div class="layer-row"><span>✨ Halos de personajes ilustres</span><input type="checkbox" checked onchange="motor.setCapa('halos_ilustres', this.checked)"></div>
+    <div class="layer-row"><span>🛡 Fronteras de facciones (Voronoi)</span><input type="checkbox" onchange="motor.setCapa('facciones_territorio', this.checked)"></div>
     <div class="layer-row"><span>⭕ Territorios de ciudades</span><input type="checkbox" checked onchange="motor.setCapa('territorios', this.checked)"></div>
     <div class="layer-row"><span>🧭 Rosa de los Vientos y escala</span><input type="checkbox" checked onchange="motor.setCapa('brujula', this.checked)"></div>
     <div class="layer-row"><span>🗺 Minimapa interactivo</span><input type="checkbox" checked onchange="motor.setCapa('minimapa', this.checked)"></div>
@@ -672,8 +709,8 @@
 </aside>
 
 <script type="module">
-import { MotorVectorial } from '/js/mundo_vector.js?v=43';
-import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=43';
+import { MotorVectorial } from '/js/mundo_vector.js?v=45';
+import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=45';
 
 const $ = (id) => document.getElementById(id);
 let ultimoSnap = null;
@@ -880,9 +917,7 @@ window.cambiarVista = async (vista) => {
   $('btn-vista-2d').classList.toggle('activo', vista === '2d');
   $('btn-vista-3d').classList.toggle('activo', vista === '3d');
   $('btn-ctrl-mode').style.display = vista === '2d' ? '' : 'none';
-  $('btn-3d-rotl').style.display = vista === '3d' ? '' : 'none';
-  $('btn-3d-rotr').style.display = vista === '3d' ? '' : 'none';
-  $('btn-3d-tilt').style.display = vista === '3d' ? '' : 'none';
+  $('dock-3d').classList.toggle('visible', vista === '3d');
 
   const cont3d = $('escena-3d');
   const lienzo2d = $('lienzo');
@@ -895,12 +930,12 @@ window.cambiarVista = async (vista) => {
     try {
       if (!mod3D) {
         mostrarToast('Cargando escena 3D interactiva...');
-        mod3D = await import('/js/mundo3d.js?v=42');
+        mod3D = await import('/js/mundo3d.js?v=45');
         mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
           externo: true,
           x: cx,
           y: cy,
-          mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto } : null,
+          mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas } : null,
           snapshotInicial: ultimoSnap,
         });
       } else {
@@ -1115,14 +1150,26 @@ function pintarMundoTab(s) {
   `).join('') || '<div class="card" style="color:var(--dim)">Sin ciudades aún.</div>';
 
   const facs = s.facciones || [];
-  $('cnt-facciones').textContent = facs.length;
-  $('lista-facciones').innerHTML = facs.map(f => {
-    const trat = Object.entries(f.tratados || {}).map(([o, t]) => `${t === 'guerra' ? '⚔️' : '🤝'} ${o.slice(0, 14)}`).join(' · ');
-    return `<div class="card entity-row">
+  const miembrosPorFac = Object.create(null);
+  for (const ag of (s.agentes || [])) miembrosPorFac[ag.f] = (miembrosPorFac[ag.f] || 0) + 1;
+  const acortarFac = (n) => {
+    const limpio = String(n || '').replace(/^(Gremio|Orden|Círculo|Hermandad|Liga)\s+de\s+(los|las|la|el)\s+/i, '');
+    return limpio.length > 22 ? limpio.slice(0, 21) + '…' : limpio;
+  };
+  const facsOrden = [...facs].sort((a, b) => (miembrosPorFac[b.nombre] || 0) - (miembrosPorFac[a.nombre] || 0));
+  $('cnt-facciones').textContent = facsOrden.filter(f => (miembrosPorFac[f.nombre] || 0) > 0).length;
+  $('lista-facciones').innerHTML = facsOrden.map(f => {
+    const m = miembrosPorFac[f.nombre] || 0;
+    const trat = Object.entries(f.tratados || {})
+      .filter(([o]) => (miembrosPorFac[o] || 0) > 0)
+      .map(([o, t]) => `<span title="${esc(o)}">${t === 'guerra' ? '⚔️' : '🤝'} ${esc(acortarFac(o))}</span>`)
+      .join(' · ');
+    const estado = m > 0 ? `${m} miembros · ${esc(f.ideologia)}` : 'Orden histórica (0 miembros)';
+    return `<div class="card entity-row" style="${m === 0 ? 'opacity:0.55' : ''}">
       ${escudoSVG(f.nombre, f.color, f.emblema, 32)}
       <div class="entity-info">
         <div class="entity-name" style="color:${esc(f.color)}">${esc(f.nombre)}</div>
-        <div class="entity-sub">Ideología: ${esc(f.ideologia)} ${trat ? '· ' + esc(trat) : ''}</div>
+        <div class="entity-sub">${estado}${trat ? '<div style="margin-top:2px">' + trat + '</div>' : ''}</div>
       </div>
     </div>`;
   }).join('');
@@ -1351,7 +1398,138 @@ window.cambiarTab = (nombre) => {
   if (nombre === 'telegram') cargarTelegramFeed();
   if (nombre === 'hacedor') { cargarAprendizaje(); cargarEstadoAI(); }
   if (nombre === 'cronica') cargarNoticias();
+  if (nombre === 'personajes') cargarPersonajes();
 };
+
+// ---------- Salón de Personajes & Biografías IA ----------
+let filtroPersonajes = 'vivos';
+let datosPersonajes = null;
+
+window.setFiltroPersonajes = (f, btn) => {
+  filtroPersonajes = f;
+  document.querySelectorAll('#filtros-personajes .f-chip').forEach(c => c.classList.toggle('activo', c === btn));
+  pintarPersonajes();
+};
+
+async function cargarPersonajes() {
+  try {
+    datosPersonajes = await (await fetch('/api/characters')).json();
+    pintarPersonajes();
+  } catch (_) {}
+}
+
+window.pedirBioIA = async (btn, payload) => {
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳ Redactando…';
+  try {
+    const res = await fetch('/api/characters/bio', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const d = await res.json();
+    if (d.ok && d.biografia) {
+      const box = btn.closest('.char-card')?.querySelector('.char-bio-slot');
+      if (box) {
+        box.innerHTML = `<div class="char-bio">${esc(d.biografia)}<div style="font-size:9.5px;color:var(--dim);margin-top:3px">Archivo · ${esc(d.proveedor || 'IA')}</div></div>`;
+      }
+      btn.textContent = '↻ Regenerar bio';
+      payload.regenerar = true;
+    } else {
+      btn.textContent = orig;
+    }
+  } catch (_) {
+    btn.textContent = orig;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+function pintarPersonajes() {
+  const box = $('salon-personajes');
+  if (!box || !datosPersonajes) return;
+  const d = datosPersonajes;
+  if (filtroPersonajes === 'vivos') {
+    const lista = d.vivos_notables || [];
+    box.innerHTML = lista.map(p => {
+      const pl = JSON.stringify({ clave: p.clave, tipo: 'vivo', id: p.id, regenerar: !!p.bio }).replace(/"/g, '&quot;');
+      const relHtml = p.reliquia ? `<span class="badge badge-cosmica">🏺 ${esc(p.reliquia)}</span>` : '';
+      const rasHtml = (p.rasgos || []).length ? ` · ${esc(p.rasgos.join(', '))}` : '';
+      const memHtml = (p.memorias || []).length ? `<div class="char-meta" style="color:#aebcd1">«${esc(p.memorias[p.memorias.length - 1])}»</div>` : '';
+      const bioHtml = p.bio ? `<div class="char-bio">${esc(p.bio)}<div style="font-size:9.5px;color:var(--dim);margin-top:3px">Archivo · ${esc(p.bio_prov || 'IA')}</div></div>` : '';
+      return `<div class="char-card">
+        <div class="char-head">
+          <div class="char-name">${p.insignia} ${esc(p.nombre)}</div>
+          <span class="badge badge-logica">${esc(p.categoria)}</span>
+        </div>
+        <div class="char-meta">${esc(p.oficio)} · ${p.edad} años · 📍 ${esc(p.ciudad || 'Nómada')}${rasHtml}</div>
+        <div class="char-meta">📚 Saber ${p.conocimiento} · 🪙 Fortuna ${p.riqueza} ${relHtml}</div>
+        ${memHtml}
+        <div class="char-bio-slot">${bioHtml}</div>
+        <div class="char-actions">
+          <button class="mini-btn" onclick="enfocarMundo(${p.x}, ${p.y}, 34)">📍 Ver en mapa</button>
+          <button class="mini-btn" onclick="pedirBioIA(this, ${pl})">${p.bio ? '↻ Regenerar bio' : '✍️ Biografía IA'}</button>
+        </div>
+      </div>`;
+    }).join('') || '<div class="card" style="color:var(--dim)">Sin protagonistas vivos todavía.</div>';
+  } else if (filtroPersonajes === 'leyendas') {
+    const lista = d.leyendas || [];
+    box.innerHTML = lista.map(l => {
+      const pl = JSON.stringify({ clave: l.clave, tipo: 'leyenda', nombre: l.nombre, anio: l.anio, regenerar: !!l.bio }).replace(/"/g, '&quot;');
+      const bioHtml = l.bio ? `<div class="char-bio">${esc(l.bio)}<div style="font-size:9.5px;color:var(--dim);margin-top:3px">Archivo · ${esc(l.bio_prov || 'IA')}</div></div>` : '';
+      return `<div class="char-card">
+        <div class="char-head">
+          <div class="char-name">${esc(l.icono)} ${esc(l.nombre)} <span style="color:var(--oro)">${esc(l.titulo)}</span></div>
+          <span class="badge badge-cosmica">Año ${l.anio}</span>
+        </div>
+        <div class="char-meta">${esc(l.gesta)}</div>
+        <div class="char-bio-slot">${bioHtml}</div>
+        <div class="char-actions">
+          <button class="mini-btn" onclick="pedirBioIA(this, ${pl})">${l.bio ? '↻ Regenerar bio' : '✍️ Biografía IA'}</button>
+        </div>
+      </div>`;
+    }).join('') || '<div class="card" style="color:var(--dim)">Aún no hay leyendas registradas.</div>';
+  } else if (filtroPersonajes === 'mandatos') {
+    const lista = d.mandatos || [];
+    box.innerHTML = lista.map(m => {
+      const pl = JSON.stringify({ clave: m.clave, tipo: 'lider', nombre: m.nombre, desde: m.desde, regenerar: !!m.bio }).replace(/"/g, '&quot;');
+      const bioHtml = m.bio ? `<div class="char-bio">${esc(m.bio)}<div style="font-size:9.5px;color:var(--dim);margin-top:3px">Archivo · ${esc(m.bio_prov || 'IA')}</div></div>` : '';
+      return `<div class="char-card">
+        <div class="char-head">
+          <div class="char-name">👑 ${esc(m.nombre)} ${m.es_record ? '<span class="badge badge-ia">🏆 Récord</span>' : ''}</div>
+          <span class="badge badge-logica">${m.anios} años</span>
+        </div>
+        <div class="char-meta">${esc(m.oficio)} · Desde año ${m.desde} · Fin: ${esc(m.fin)}</div>
+        <div class="char-bio-slot">${bioHtml}</div>
+        <div class="char-actions">
+          <button class="mini-btn" onclick="pedirBioIA(this, ${pl})">${m.bio ? '↻ Regenerar bio' : '✍️ Biografía IA'}</button>
+        </div>
+      </div>`;
+    }).join('') || '<div class="card" style="color:var(--dim)">Sin mandatos históricos aún.</div>';
+  } else {
+    const tot = Math.max(1, d.total_vivos || 1);
+    const lins = (d.linajes || []).map(l => {
+      const pct = Math.round(100 * l.miembros / tot);
+      return `<div style="display:flex;align-items:center;gap:7px;font-size:11px">
+        <span style="width:105px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l.nombre)}</span>
+        <div style="flex:1;height:6px;background:rgba(255,255,255,0.08);border-radius:99px"><div style="width:${pct}%;height:100%;background:var(--oro);border-radius:99px"></div></div>
+        <span style="width:46px;text-align:right;font-family:var(--font-mono)">${l.miembros} (${pct}%)</span>
+      </div>`;
+    }).join('');
+    const cius = (d.ciudades_pob || []).map(c => {
+      const pct = Math.round(100 * c.habitantes / tot);
+      return `<div style="display:flex;align-items:center;gap:7px;font-size:11px">
+        <span style="width:125px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.nombre)}</span>
+        <div style="flex:1;height:6px;background:rgba(255,255,255,0.08);border-radius:99px"><div style="width:${pct}%;height:100%;background:var(--verde);border-radius:99px"></div></div>
+        <span style="width:34px;text-align:right;font-family:var(--font-mono)">${c.habitantes}</span>
+      </div>`;
+    }).join('');
+    box.innerHTML = `
+      <div class="card"><div class="sec-title" style="margin-top:0"><span>Casas y Linajes Vivos</span><span>${(d.linajes || []).length}</span></div><div style="display:flex;flex-direction:column;gap:5px">${lins}</div></div>
+      <div class="card"><div class="sec-title" style="margin-top:0"><span>Distribución por Ciudad</span><span>${tot} hab</span></div><div style="display:flex;flex-direction:column;gap:5px">${cius}</div></div>
+    `;
+  }
+}
 
 window.setFiltroCronica = (f, btn) => {
   filtroCronica = f;

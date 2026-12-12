@@ -37,6 +37,15 @@ class Simulacion:
         tg_dry_run: bool = False,
     ):
         self.store = store
+        try:
+            comp = self.store.compactar()
+            if comp["antes"] > comp["despues"]:
+                print(
+                    f"[store] Crónica compactada: {comp['antes']} -> {comp['despues']} filas",
+                    flush=True,
+                )
+        except Exception as e_cmp:
+            print(f"[store] Compactación omitida: {e_cmp}", flush=True)
         self.historia = stats.Historia()
         self.libreta = aprendizaje.Libreta(store)
         self.telegram = TelegramHub(store, dry_run=tg_dry_run)
@@ -381,6 +390,216 @@ class Simulacion:
             t.join(timeout=5)
 
 
+def _biografia_procedural(ficha: dict[str, Any]) -> str:
+    """Fallback literario en español cuando no hay API externa disponible."""
+    nom = ficha.get("nombre", "Un ciudadano")
+    cat = ficha.get("categoria", "Ciudadano")
+    oficio = ficha.get("oficio") or ""
+    ciudad = ficha.get("ciudad") or "el continente"
+    faccion = ficha.get("faccion") or ""
+    rasgos = ficha.get("rasgos") or []
+    reliquia = ficha.get("reliquia") or ""
+    gesta = ficha.get("gesta") or ""
+    mandato = ficha.get("mandato") or ""
+    memorias = ficha.get("memorias") or []
+
+    partes: list[str] = []
+    if gesta:
+        partes.append(f"{nom} ({cat}) dejó su marca en el año {ficha.get('anio', 0)}: {gesta}")
+    elif mandato:
+        partes.append(f"{nom} ejerció como {oficio or 'gobernante'} y {mandato}.")
+    else:
+        desc_rasgos = f", de temple {' y '.join(rasgos[:2])}," if rasgos else ""
+        desc_fac = f" bajo las filas de {faccion}" if faccion else ""
+        partes.append(
+            f"{nom} es {oficio or 'habitante'} de {ciudad}{desc_rasgos}{desc_fac} ({ficha.get('edad', 0)} años)."
+        )
+    if reliquia:
+        partes.append(f"Custodia la reliquia «{reliquia}», símbolo de su prestigio entre los suyos.")
+    if ficha.get("conocimiento") and float(ficha["conocimiento"]) >= 500:
+        partes.append(f"Acumula {round(float(ficha['conocimiento']), 1)} puntos de saber en la {ficha.get('era', 'era actual')}.")
+    elif ficha.get("riqueza") and float(ficha["riqueza"]) >= 250:
+        partes.append(f"Su fortuna personal ({round(float(ficha['riqueza']), 1)}) lo sitúa entre los pilares comerciales de su tiempo.")
+    if memorias:
+        partes.append(f"En su memoria perdura: «{memorias[-1]}».")
+    return " ".join(partes)
+
+
+def _construir_salon_personajes(mundo: Mundo, store: Store) -> dict[str, Any]:
+    """Arma el Salón de Personajes con protagonistas vivos, leyendas, dinastías y linajes."""
+    bios = store.listar_biografias()
+    vivos = mundo.vivos
+
+    def _pack_vivo(a: Any, categoria: str, insignia: str) -> dict[str, Any]:
+        clave = f"vivo:{a.id}"
+        b = bios.get(clave)
+        return {
+            "clave": clave,
+            "tipo": "vivo",
+            "id": a.id,
+            "nombre": f"{a.nombre} {a.linaje}".strip(),
+            "linaje": a.linaje,
+            "oficio": a.oficio,
+            "ciudad": a.ciudad,
+            "faccion": a.faccion,
+            "edad": a.edad,
+            "conocimiento": round(a.conocimiento, 1),
+            "riqueza": round(a.riqueza, 1),
+            "rasgos": list(a.rasgos[:3]),
+            "leyenda": a.leyenda,
+            "reliquia": a.reliquia,
+            "memorias": list(a.memorias[-5:]),
+            "categoria": categoria,
+            "insignia": insignia,
+            "es_lider": a.id == mundo.lider_id,
+            "x": round(a.x, 2),
+            "y": round(a.y, 2),
+            "bio": b["texto"] if b else "",
+            "bio_prov": b["proveedor"] if b else "",
+        }
+
+    notables: list[dict[str, Any]] = []
+    vistos: set[int] = set()
+
+    def _add(a: Any, cat: str, ins: str) -> None:
+        if a and a.id not in vistos:
+            vistos.add(a.id)
+            notables.append(_pack_vivo(a, cat, ins))
+
+    lider = mundo.lider
+    if lider:
+        _add(lider, "Gobernante actual", "👑")
+    for a in sorted([x for x in vivos if x.leyenda], key=lambda x: -x.edad)[:4]:
+        _add(a, f"Leyenda ({a.leyenda})", "⭐")
+    for a in sorted([x for x in vivos if x.reliquia], key=lambda x: -x.edad)[:4]:
+        _add(a, "Portador de reliquia", "🏺")
+    for a in sorted(vivos, key=lambda x: -x.conocimiento)[:3]:
+        _add(a, "Gran Sabio", "📚")
+    for a in sorted(vivos, key=lambda x: -x.riqueza)[:2]:
+        _add(a, "Magnate", "🪙")
+    for a in sorted(vivos, key=lambda x: -x.edad)[:2]:
+        _add(a, "Decano", "🕰")
+
+    leyendas_out = []
+    for idx, l in enumerate(reversed(mundo.leyendas[-40:])):
+        clave = f"leyenda:{l.get('anio', 0)}:{l.get('nombre', idx)}"
+        b = bios.get(clave)
+        leyendas_out.append({
+            "clave": clave,
+            "tipo": "leyenda",
+            "nombre": l.get("nombre", ""),
+            "titulo": l.get("titulo", ""),
+            "clase": l.get("clase", ""),
+            "icono": l.get("icono", "⭐"),
+            "anio": l.get("anio", 0),
+            "gesta": l.get("gesta", ""),
+            "bio": b["texto"] if b else "",
+            "bio_prov": b["proveedor"] if b else "",
+        })
+
+    mandatos_out = []
+    record_anios = max((int(m.get("anios", 0)) for m in mundo.lideres), default=0)
+    for idx, m in enumerate(reversed(mundo.lideres[-30:])):
+        clave = f"lider:{m.get('desde', 0)}:{m.get('nombre', idx)}"
+        b = bios.get(clave)
+        mandatos_out.append({
+            "clave": clave,
+            "tipo": "lider",
+            "nombre": m.get("nombre", ""),
+            "oficio": m.get("oficio", ""),
+            "leyenda": m.get("leyenda", ""),
+            "desde": m.get("desde", 0),
+            "anios": int(m.get("anios", 0)),
+            "fin": m.get("fin", ""),
+            "es_record": record_anios > 0 and int(m.get("anios", 0)) == record_anios,
+            "bio": b["texto"] if b else "",
+            "bio_prov": b["proveedor"] if b else "",
+        })
+
+    linajes_c: dict[str, int] = {}
+    ciudades_c: dict[str, int] = {}
+    for a in vivos:
+        linajes_c[a.linaje or "Sin linaje"] = linajes_c.get(a.linaje or "Sin linaje", 0) + 1
+        ciudades_c[a.ciudad or "Nómada"] = ciudades_c.get(a.ciudad or "Nómada", 0) + 1
+
+    return {
+        "anio": mundo.anio,
+        "era": mundo.era,
+        "total_vivos": len(vivos),
+        "vivos_notables": notables[:16],
+        "leyendas": leyendas_out,
+        "mandatos": mandatos_out,
+        "linajes": sorted(
+            [{"nombre": k, "miembros": v} for k, v in linajes_c.items()],
+            key=lambda x: -x["miembros"],
+        )[:12],
+        "ciudades_pob": sorted(
+            [{"nombre": k, "habitantes": v} for k, v in ciudades_c.items()],
+            key=lambda x: -x["habitantes"],
+        ),
+    }
+
+
+def _construir_ficha_personaje(mundo: Mundo, tipo: str, body: dict[str, Any]) -> dict[str, Any] | None:
+    if tipo == "vivo":
+        aid = int(body.get("id") or 0)
+        a = next((x for x in mundo.agentes if x.id == aid), None)
+        if not a:
+            return None
+        mandato = ""
+        if a.id == mundo.lider_id:
+            anios_m = max(0, (mundo.tick - a.lidero_desde) // cfg.DAYS_PER_YEAR)
+            mandato = f"gobernante actual desde hace {anios_m} años"
+        return {
+            "nombre": f"{a.nombre} {a.linaje}".strip(),
+            "categoria": "Gobernante actual" if a.id == mundo.lider_id else (f"Leyenda ({a.leyenda})" if a.leyenda else "Ciudadano notable"),
+            "era": mundo.era,
+            "anio": mundo.anio,
+            "oficio": a.oficio,
+            "ciudad": a.ciudad,
+            "faccion": a.faccion,
+            "edad": a.edad,
+            "rasgos": list(a.rasgos),
+            "reliquia": a.reliquia,
+            "conocimiento": round(a.conocimiento, 1),
+            "riqueza": round(a.riqueza, 1),
+            "mandato": mandato,
+            "memorias": list(a.memorias[-6:]),
+        }
+    if tipo == "leyenda":
+        nombre = str(body.get("nombre") or "")
+        anio = int(body.get("anio") or 0)
+        ley = next((l for l in mundo.leyendas if l.get("nombre") == nombre and int(l.get("anio", 0)) == anio), None)
+        if not ley:
+            ley = next((l for l in mundo.leyendas if l.get("nombre") == nombre), None)
+        if not ley:
+            return None
+        return {
+            "nombre": f"{ley.get('nombre', '')} {ley.get('titulo', '')}".strip(),
+            "categoria": f"Leyenda histórica ({ley.get('clase', '')})",
+            "era": mundo.era,
+            "anio": ley.get("anio", 0),
+            "gesta": ley.get("gesta", ""),
+        }
+    if tipo == "lider":
+        nombre = str(body.get("nombre") or "")
+        desde = int(body.get("desde") or 0)
+        m = next((x for x in mundo.lideres if x.get("nombre") == nombre and int(x.get("desde", 0)) == desde), None)
+        if not m:
+            m = next((x for x in mundo.lideres if x.get("nombre") == nombre), None)
+        if not m:
+            return None
+        return {
+            "nombre": m.get("nombre", ""),
+            "categoria": "Gobernante histórico",
+            "era": mundo.era,
+            "anio": m.get("desde", 0),
+            "oficio": m.get("oficio", ""),
+            "mandato": f"gobernó {m.get('anios', 0)} años desde el año {m.get('desde', 0)} hasta que {m.get('fin', 'dejó el cargo')}",
+        }
+    return None
+
+
 SIM: Simulacion | None = None
 
 
@@ -493,6 +712,36 @@ class Handler(BaseHTTPRequestHandler):
         if ruta == "/api/world/reset":
             ok = SIM.encolar("__reset__", {})
             self._json({"ok": ok, "mensaje": "Nuevo génesis no-determinista iniciado."})
+            return
+
+        if ruta == "/api/characters/bio":
+            clave = str(body.get("clave") or "").strip()
+            tipo = str(body.get("tipo") or "vivo").strip()
+            regenerar = bool(body.get("regenerar"))
+            if not clave:
+                self._json({"error": "falta clave"}, 400)
+                return
+            if not regenerar:
+                prev = SIM.store.leer_biografia(clave)
+                if prev:
+                    self._json({
+                        "ok": True, "clave": clave, "biografia": prev["texto"],
+                        "proveedor": prev["proveedor"], "cacheado": True,
+                    })
+                    return
+            ficha = _construir_ficha_personaje(SIM.mundo, tipo, body)
+            if not ficha:
+                self._json({"error": "personaje no encontrado"}, 404)
+                return
+            bio, prov = SIM.ai.biografia_personaje(ficha, manual=True)
+            if not bio:
+                bio = _biografia_procedural(ficha)
+                prov = "archivo"
+            SIM.store.guardar_biografia(clave, ficha.get("nombre", clave), bio, prov, SIM.mundo.anio)
+            self._json({
+                "ok": True, "clave": clave, "biografia": bio,
+                "proveedor": prov, "cacheado": False,
+            })
             return
 
         if ruta == "/api/telegram/config":
@@ -649,6 +898,10 @@ class Handler(BaseHTTPRequestHandler):
                 "leyenda": ag.leyenda, "reliquia": ag.reliquia,
                 "relaciones": ag.relaciones, "memorias": ag.memorias,
             })
+            return
+
+        if ruta == "/api/characters":
+            self._json(_construir_salon_personajes(SIM.mundo, SIM.store))
             return
 
         if ruta == "/api/telegram/status":

@@ -676,3 +676,56 @@ class AIBrain:
         if len(inf) < 40 or _tiene_caracteres_ajenos(inf):
             return "", ""
         return inf, prov
+
+    # ---------- 5. Biografía Histórica de Personaje ----------
+
+    def biografia_personaje(self, ficha: dict[str, Any], *, manual: bool = True) -> tuple[str, str]:
+        """Redacta una biografía vívida de 3-4 frases en español a partir de los hechos reales."""
+        system = (
+            f"Sos el biógrafo oficial del Archivo de Mundo Ranuk (bajo {cfg.SOBERANA} y {cfg.DIOS}). "
+            "Recibís una ficha factual de un ciudadano o leyenda histórica y redactás una biografía breve, "
+            "evocadora y precisa de 3 a 4 frases en español impecable (con tildes correctas). "
+            "Usá SOLO los hechos provistos (oficio, ciudad, rasgos, reliquia, memorias, gesta o mandato) "
+            "sin inventar fechas ni hazañas que contradigan la ficha. "
+            "Devolvé SOLO JSON: {\"biografia\": \"...\"}."
+        )
+        lineas = [
+            f"Nombre: {ficha.get('nombre', 'Desconocido')}",
+            f"Categoría: {ficha.get('categoria', 'Ciudadano')}",
+            f"Era y año de referencia: {ficha.get('era', '')} · Año {ficha.get('anio', 0)}",
+        ]
+        if ficha.get("oficio"):
+            lineas.append(f"Oficio: {ficha['oficio']}")
+        if ficha.get("ciudad"):
+            lineas.append(f"Ciudad: {ficha['ciudad']}")
+        if ficha.get("faccion"):
+            lineas.append(f"Facción: {ficha['faccion']}")
+        if ficha.get("edad") is not None:
+            lineas.append(f"Edad: {ficha['edad']} años")
+        if ficha.get("rasgos"):
+            lineas.append(f"Rasgos: {', '.join(ficha['rasgos'])}")
+        if ficha.get("reliquia"):
+            lineas.append(f"Reliquia que porta: {ficha['reliquia']}")
+        if ficha.get("conocimiento"):
+            lineas.append(f"Saber acumulado: {ficha['conocimiento']}")
+        if ficha.get("riqueza"):
+            lineas.append(f"Fortuna personal: {ficha['riqueza']}")
+        if ficha.get("mandato"):
+            lineas.append(f"Mandato: {ficha['mandato']}")
+        if ficha.get("gesta"):
+            lineas.append(f"Gesta legendaria: {ficha['gesta']}")
+        if ficha.get("memorias"):
+            lineas.append("Memorias vividas:\n- " + "\n- ".join(str(m) for m in ficha["memorias"][-6:]))
+
+        txt, prov = self.completar(
+            system,
+            "\n".join(lineas) + "\n\nRedactá la biografía en 3-4 frases. Solo JSON.",
+            json_mode=True, max_tokens=260, manual=manual,
+        )
+        if not txt:
+            return "", ""
+        item = _extraer_json(txt)
+        bio = " ".join(str((item or {}).get("biografia") or "").split()).strip()
+        if len(bio) < 40 or _tiene_caracteres_ajenos(bio):
+            return "", ""
+        return bio, prov

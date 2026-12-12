@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS ajustes (
     clave TEXT PRIMARY KEY,
     valor TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS biografias (
+    clave     TEXT PRIMARY KEY,
+    nombre    TEXT NOT NULL,
+    texto     TEXT NOT NULL,
+    proveedor TEXT NOT NULL DEFAULT 'archivo',
+    anio      INTEGER NOT NULL DEFAULT 0,
+    creado    REAL NOT NULL
+);
 """
 
 
@@ -159,13 +167,44 @@ class Store:
             self._con.commit()
             return int(cur.lastrowid)
 
-    def _podar_cronica_unlocked(self, max_rutina: int = 4000) -> None:
-        """Conserva todos los hitos históricos (importancia >= 70) y poda rutina muy antigua."""
+    def _podar_cronica_unlocked(
+        self, max_rutina: int = 4000, max_hitos: int = 5000, max_iconicos: int = 600
+    ) -> None:
+        """Poda en tres niveles para que la crónica no crezca sin techo:
+        - rutina (<70): últimas `max_rutina` filas;
+        - hitos (70..87): últimos `max_hitos`;
+        - icónicos (>=88): los `max_iconicos` más importantes/recientes, siempre.
+        """
         self._con.execute(
             "DELETE FROM cronica WHERE importancia < 70 AND id NOT IN "
             "(SELECT id FROM cronica WHERE importancia < 70 ORDER BY id DESC LIMIT ?)",
             (max_rutina,),
         )
+        self._con.execute(
+            "DELETE FROM cronica WHERE importancia >= 70 AND importancia < 88 AND id NOT IN "
+            "(SELECT id FROM cronica WHERE importancia >= 70 AND importancia < 88 ORDER BY id DESC LIMIT ?)",
+            (max_hitos,),
+        )
+        self._con.execute(
+            "DELETE FROM cronica WHERE importancia >= 88 AND id NOT IN "
+            "(SELECT id FROM cronica WHERE importancia >= 88 ORDER BY importancia DESC, id DESC LIMIT ?)",
+            (max_iconicos,),
+        )
+
+    def compactar(self) -> dict[str, int]:
+        """Poda inmediata + VACUUM (se usa una vez al arrancar)."""
+        with self._lock:
+            antes = int(self._con.execute("SELECT COUNT(*) FROM cronica").fetchone()[0])
+            self._podar_cronica_unlocked()
+            self._con.commit()
+            despues = int(self._con.execute("SELECT COUNT(*) FROM cronica").fetchone()[0])
+        if antes - despues > 1000:
+            try:
+                with self._lock:
+                    self._con.execute("VACUUM")
+            except Exception as e:  # pragma: no cover
+                print(f"[store] VACUUM omitido: {e}", flush=True)
+        return {"antes": antes, "despues": despues}
 
     def poner_titular(self, evento_id: int, titular: str) -> None:
         with self._lock:
@@ -207,11 +246,40 @@ class Store:
         with self._lock:
             return int(self._con.execute("SELECT COUNT(*) c FROM cronica").fetchone()["c"])
 
+    def leer_biografia(self, clave: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._con.execute(
+                "SELECT clave, nombre, texto, proveedor, anio, creado FROM biografias WHERE clave = ?",
+                (clave,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def guardar_biografia(
+        self, clave: str, nombre: str, texto: str, proveedor: str, anio: int
+    ) -> None:
+        with self._lock:
+            self._con.execute(
+                "INSERT INTO biografias (clave, nombre, texto, proveedor, anio, creado) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(clave) DO UPDATE SET nombre=excluded.nombre, texto=excluded.texto, "
+                "proveedor=excluded.proveedor, anio=excluded.anio, creado=excluded.creado",
+                (clave, nombre, texto, proveedor, int(anio), time.time()),
+            )
+            self._con.commit()
+
+    def listar_biografias(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            rows = self._con.execute(
+                "SELECT clave, texto, proveedor, anio FROM biografias"
+            ).fetchall()
+        return {r["clave"]: dict(r) for r in rows}
+
     def limpiar_estado_y_cronica(self) -> None:
         with self._lock:
             self._con.execute("DELETE FROM estado")
             self._con.execute("DELETE FROM cronica")
             self._con.execute("DELETE FROM aprendizaje")
+            self._con.execute("DELETE FROM biografias")
             self._con.commit()
 
     def cerrar(self) -> None:

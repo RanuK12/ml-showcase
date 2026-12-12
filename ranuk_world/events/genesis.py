@@ -39,6 +39,114 @@ _SUFIJOS_CONTEXTO = [
     "del Eco Breve", "de los Cartógrafos", "de las Brújulas Locas",
 ]
 
+# --- Concordancia de género y número (español) ---------------------------
+_MASC_EN_A = {
+    "día", "mapa", "problema", "planeta", "cometa", "clima", "tema", "sistema",
+    "idioma", "poema", "drama", "enigma", "dogma", "prisma", "fantasma", "aroma",
+    "programa", "dilema", "esquema", "carisma", "cisma", "panorama", "trauma",
+    "magma", "plasma", "teorema", "emblema", "síntoma", "diagrama", "tranvía",
+}
+_FEM_SIN_A = {
+    "mano", "flor", "miel", "sal", "luz", "voz", "paz", "cruz", "nube", "fiebre",
+    "noche", "tarde", "fuente", "torre", "muerte", "suerte", "llave", "nave", "sangre",
+    "piel", "red", "sed", "ley", "grey", "imagen", "calle", "gente", "mente", "lumbre",
+    "costumbre", "plebe", "peste", "hambre", "raíz", "raiz", "miel", "carne", "serpiente",
+    "tribu", "clave", "base", "fase", "frase", "cumbre", "urbe", "leche", "col", "cal",
+}
+_FEM_SUFIJOS = ("ción", "sión", "xión", "dad", "tad", "tud", "umbre", "ez", "sis", "itis", "ie")
+_MASC_SIN_O = {"sobre", "horizonte", "eclipse", "valle", "puente", "monte", "pacto"}
+
+
+def _genero_numero(sustantivo: str) -> tuple[str, bool]:
+    s = (sustantivo or "").strip().lower()
+    plural = len(s) > 3 and s.endswith("s") and not s.endswith(("sis", "itis", "és", "us"))
+    base = s[:-1] if plural else s
+    if plural and base.endswith("e") and base[:-1].endswith(("ion", "dad", "tad", "tud")):
+        base = base[:-2]
+    if plural and base.endswith("ione"):
+        base = base[:-1]
+    if base in _MASC_EN_A or base in _MASC_SIN_O:
+        return "m", plural
+    if base in _FEM_SIN_A:
+        return "f", plural
+    if base.endswith("a") or base.endswith("ía"):
+        return "f", plural
+    if base.endswith(_FEM_SUFIJOS) or base.endswith(("cion", "sion", "ione")):
+        return "f", plural
+    return "m", plural
+
+
+def concordar_adjetivo(adjetivo: str, sustantivo: str) -> str:
+    """Flexiona un adjetivo (en su forma masculina singular) según el sustantivo."""
+    if not adjetivo:
+        return adjetivo
+    genero, plural = _genero_numero(sustantivo)
+    a = adjetivo
+    # Llevar a forma base masculina singular
+    low = a.lower()
+    if low.endswith("os") and len(a) > 3:
+        a = a[:-1]
+    elif low.endswith("as") and len(a) > 3 and low not in ("turquesas", "fantasmas"):
+        a = a[:-2] + "o"
+    elif low.endswith("a") and low not in ("turquesa", "fantasma", "cosmopolita") and len(a) > 3 and a[:-1].lower() + "o" in _ADJ_MASC_LOWER:
+        a = a[:-1] + "o"
+    if genero == "f" and a.lower().endswith("o"):
+        a = a[:-1] + "a"
+    if plural:
+        if a[-1].lower() in "aeiouáéó":
+            a = a + "s"
+        elif a.lower().endswith("z"):
+            a = a[:-1] + "ces"
+        else:
+            a = a + "es"
+    return a
+
+
+_ADJ_MASC_LOWER = {a.lower() for a in _ADJETIVOS_MUTACION}
+_ADJ_FORMAS: dict[str, str] = {}
+for _adj in _ADJETIVOS_MUTACION:
+    _l = _adj.lower()
+    _ADJ_FORMAS[_l] = _adj
+    if _l.endswith("o"):
+        _ADJ_FORMAS[_l[:-1] + "a"] = _adj
+        _ADJ_FORMAS[_l + "s"] = _adj
+        _ADJ_FORMAS[_l[:-1] + "as"] = _adj
+
+
+def corregir_concordancia(nombre: str) -> str:
+    """Corrige «Sinfonía Mecánico» → «Sinfonía Mecánica» y «(Espejado)» tras un
+    sustantivo femenino. Se basa en el primer sustantivo del nombre."""
+    if not nombre:
+        return nombre
+    palabras = re.findall(r"[A-Za-zÁÉÍÓÚáéíóúÑñüÜ]+", nombre)
+    if not palabras:
+        return nombre
+    nucleo = palabras[0]
+
+    def _rep(m: re.Match) -> str:
+        palabra = m.group(0)
+        base = _ADJ_FORMAS.get(palabra.lower())
+        if not base or palabra == nucleo:
+            return palabra
+        return concordar_adjetivo(base, nucleo)
+
+    patron = r"\b(" + "|".join(sorted((re.escape(k) for k in _ADJ_FORMAS), key=len, reverse=True)) + r")\b"
+    # Sólo corrige adjetivos que siguen inmediatamente al núcleo o van entre paréntesis
+    out = re.sub(r"^(\W*" + re.escape(nucleo) + r"\s+)(\w+)",
+                 lambda m: m.group(1) + re.sub(patron, _rep, m.group(2), flags=re.I), nombre, count=1)
+    out = re.sub(r"\(([^)]*)\)", lambda m: "(" + re.sub(patron, _rep, m.group(1), flags=re.I) + ")", out)
+    return out
+
+
+def _corregir_blueprint(bp: EventBlueprint) -> None:
+    nuevo = corregir_concordancia(bp.nombre)
+    if nuevo != bp.nombre:
+        viejo = bp.nombre
+        bp.nombre = nuevo
+        bp.plantillas = [p.replace(viejo, nuevo) for p in (bp.plantillas or [])]
+        bp.titulares = [t.replace(viejo, nuevo) for t in (bp.titulares or [])]
+
+
 _SOBRE_TODOS = [
     "comida", "madera", "piedra", "metal", "cristal", "oro",
     "felicidad", "fe", "energia", "conocimiento", "salud",
@@ -260,7 +368,7 @@ class EventGenesisEngine:
         base_b = _limpiar_nombre_evento(b.nombre, 34)
         pal_a = [p for p in re.findall(r"[A-Za-zÁÉÍÓÚáéíóúÑñüÜ]+", base_a) if len(p) > 2] or ["Prodigio"]
         pal_b = [p for p in re.findall(r"[A-Za-zÁÉÍÓÚáéíóúÑñüÜ]+", base_b) if len(p) > 2] or ["Horizonte"]
-        nombre = _limpiar_nombre_evento(f"{pal_a[0]} {rng.choice(_ADJETIVOS_MUTACION)} de {pal_b[-1]}", 52)
+        nombre = _limpiar_nombre_evento(f"{pal_a[0]} {concordar_adjetivo(rng.choice(_ADJETIVOS_MUTACION), pal_a[0])} de {pal_b[-1]}", 52)
         dominio = rng.choice([a.dominio, b.dominio])
         # Mezclar lógicas: si uno es absurdo o cósmico, el hijo hereda rareza
         logicas = [a.logica, b.logica]
@@ -314,6 +422,8 @@ class EventGenesisEngine:
         padre = rng.choice(lista)
         adj = rng.choice(_ADJETIVOS_MUTACION)
         base_padre = _limpiar_nombre_evento(padre.nombre, 34) or "Fenómeno"
+        nucleo = (re.findall(r"[A-Za-zÁÉÍÓÚáéíóúÑñüÜ]+", base_padre) or ["Fenómeno"])[0]
+        adj = concordar_adjetivo(adj, nucleo)
         nombre = f"{base_padre} ({adj})"
         escala_logica = ["logica", "extranha", "absurda", "cosmica"]
         idx = escala_logica.index(padre.logica) if padre.logica in escala_logica else 0
@@ -613,6 +723,7 @@ class EventGenesisEngine:
         for item in d.get("inventados", []):
             try:
                 bp = desde_dict(EventBlueprint, item)
+                _corregir_blueprint(bp)
                 eng.blueprints[bp.id] = bp
             except Exception:
                 continue
@@ -621,7 +732,9 @@ class EventGenesisEngine:
                 eng.blueprints[bid].veces_disparado = int(n)
         for a in d.get("arcos", []):
             try:
-                eng.arcos.append(desde_dict(ArcoNarrativo, a))
+                arco = desde_dict(ArcoNarrativo, a)
+                arco.titulo = corregir_concordancia(arco.titulo)
+                eng.arcos.append(arco)
             except Exception:
                 continue
         eng.arcos_resueltos = list(d.get("arcos_resueltos", []))[-20:]

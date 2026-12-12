@@ -120,7 +120,19 @@ LIN_PREF = ["de", "del", "van", "al"]
 LIN_RAIZ = [
     "Alba", "Roca", "Bruma", "Faro", "Marea", "Espiga", "Cristal", "Eco",
     "Viento", "Ceniza", "Puente", "Lago", "Estrella", "Noria", "Senda",
+    "Musgo", "Ámbar", "Cobre", "Junco", "Hiedra", "Salitre", "Trueno", "Olmo",
+    "Grulla", "Brasa", "Arcilla", "Coral", "Escarcha", "Lince", "Médano", "Vado",
 ]
+# Biomas válidos para cada tipo de terreno (para re-sincronizar el bioma visual
+# cuando la geología/ecología cambian el terreno real).
+BIOMAS_DE = {
+    0: {"oceano", "costa"},
+    1: {"playa", "duna", "estepa"},
+    2: {"pradera", "pantano", "tundra"},
+    3: {"bosque", "selva", "bosque_alto"},
+    4: {"colina", "roca_viva", "ceniza"},
+    5: {"montana", "volcan"},
+}
 CIUDAD_PREF = [
     "Puerto", "Villa", "Val", "Monte", "Faro", "Alba", "Nueva", "Torre",
     "Piedra", "Puente", "Mirador", "Cala", "Sol", "Bruma",
@@ -199,6 +211,20 @@ def _recortar(texto: str, tope: int) -> str:
     while len(palabras) > 1 and palabras[-1].lower().strip(",;:.-") in _COLGANTES:
         palabras.pop()
     return " ".join(palabras).strip(" ,;:-")
+
+
+def _cerrar_frase(texto: str, corte_probable: int = 84) -> str:
+    """Repara frases cortadas por límite de tokens/longitud («resuene en el Val»):
+    si no termina en puntuación y es larga, quita el fragmento final y conectores."""
+    t = " ".join((texto or "").split()).strip()
+    if not t or t[-1] in ".!?»\"…)":
+        return t
+    palabras = t.split(" ")
+    if len(t) >= corte_probable and len(palabras) > 4:
+        palabras.pop()
+    while len(palabras) > 3 and palabras[-1].lower().strip(",;:.-") in _COLGANTES:
+        palabras.pop()
+    return " ".join(palabras).rstrip(" ,;:-") + "."
 
 
 def _en_mapa(v: float, tope: int) -> float:
@@ -345,6 +371,10 @@ class Mundo:
         self.pico_poblacion = 0
         self.pico_obras = 0
         self.sanacion = 0.0
+        # Edad (era) alcanzada: monotónica con histéresis (evita ping-pong de eras)
+        self.edad_alcanzada = 0
+        self._ticks_bajo_umbral = 0
+        self._biomas_version = -1
 
         # --- Economía, Cultura, Caos y Entropía ---
         self.comida = 48.0
@@ -836,14 +866,42 @@ class Mundo:
     def conocimiento_total(self) -> float:
         return sum(a.conocimiento for a in self.vivos)
 
-    @property
-    def indice_edad(self) -> int:
+    def _indice_edad_crudo(self) -> int:
+        total = self.conocimiento_total
         i = 0
-        while self.conocimiento_total >= umbral_edad(i + 1):
+        while total >= umbral_edad(i + 1):
             i += 1
             if i > 60:
                 break
         return i
+
+    @property
+    def indice_edad(self) -> int:
+        return max(0, int(getattr(self, "edad_alcanzada", 0)))
+
+    def _actualizar_edad(self) -> None:
+        """Avanza la era cuando se cruza el umbral; sólo retrocede (Edad Oscura)
+        si el saber cae por debajo del 50% del umbral durante 2 años seguidos.
+        La muerte de un único sabio ya no provoca ping-pong de eras."""
+        crudo = self._indice_edad_crudo()
+        actual = self.indice_edad
+        if crudo > actual:
+            self.edad_alcanzada = crudo
+            self._ticks_bajo_umbral = 0
+            return
+        if actual > 0 and self.conocimiento_total < 0.5 * umbral_edad(actual):
+            self._ticks_bajo_umbral += 1
+            if self._ticks_bajo_umbral >= cfg.DAYS_PER_YEAR * 2:
+                self.edad_alcanzada = max(crudo, actual - 1)
+                self._ticks_bajo_umbral = 0
+                self.registrar(
+                    "edad_oscura",
+                    "El saber se ha dispersado tanto que la civilización retrocede: comienza una Edad Oscura.",
+                    importancia=89, dominio="historia",
+                    titular="Edad Oscura: la civilización retrocede",
+                )
+        else:
+            self._ticks_bajo_umbral = 0
 
     @property
     def era(self) -> str:
@@ -1022,9 +1080,19 @@ class Mundo:
             o1.tratados[f2] = o2.tratados[f1] = "guerra"
 
     def _podar_facciones_vacias(self) -> None:
-        """Elimina facciones sin habitantes vivos (nunca borra la facción inicial)."""
+        """Elimina facciones sin habitantes vivos. La facción fundacional nunca se
+        borra (es la facción por defecto), pero si queda vacía se archiva: pierde
+        sus guerras y alianzas para no seguir actuando como facción fantasma."""
         activas = {a.faccion for a in self.vivos}
         muertas = [k for k in list(self.facciones) if k != FACCION_INICIAL and k not in activas]
+        if FACCION_INICIAL in self.facciones and FACCION_INICIAL not in activas:
+            ini = self.facciones[FACCION_INICIAL]
+            if ini.relaciones or ini.tratados:
+                ini.relaciones.clear()
+                ini.tratados.clear()
+                for f in self.facciones.values():
+                    f.relaciones.pop(FACCION_INICIAL, None)
+                    f.tratados.pop(FACCION_INICIAL, None)
         for m in muertas:
             self.facciones.pop(m, None)
             for f in self.facciones.values():
@@ -1059,7 +1127,12 @@ class Mundo:
         """Evolución orgánica de relaciones, pactos, escaramuzas de guerra y paces."""
         if self.tick % 18 != 0 or len(self.facciones) < 2:
             return
-        nombres = list(self.facciones.keys())
+        if self.tick % 90 == 0:
+            self._podar_facciones_vacias()
+        activas = {a.faccion for a in self.vivos}
+        nombres = [k for k in self.facciones if k in activas]
+        if len(nombres) < 2:
+            return
         f1, f2 = self.rng.sample(nombres, 2)
         o1, o2 = self.facciones[f1], self.facciones[f2]
         # Afinidad ideológica + ruido no-determinista
@@ -1764,15 +1837,154 @@ class Mundo:
         prob = 0.11 * self.fecundidad * (0.38 + 1.6 * holgura) * (0.45 + 0.55 * racion)
         if self.rng.random() < prob:
             madre = self.rng.choice(aptos)
+            linaje = madre.linaje
+            casas = {a.linaje for a in v}
+            # Diversidad de linajes: ramas cadetes y casas nuevas surgen con más
+            # frecuencia cuando quedan pocas familias (evita el cuello de botella).
+            p_casa = 0.035 if len(casas) > 6 else 0.12
+            fundo_casa = False
+            if self.rng.random() < p_casa:
+                nuevo = self._linaje_nuevo(casas, madre)
+                if nuevo:
+                    linaje, fundo_casa = nuevo, True
             hijo = self._nacer(
                 int(madre.x), int(madre.y),
-                faccion=madre.faccion, linaje=madre.linaje, ciudad=madre.ciudad,
+                faccion=madre.faccion, linaje=linaje, ciudad=madre.ciudad,
             )
+            if fundo_casa:
+                hijo.recordar(f"Funda la casa {linaje}, rama nacida de {madre.linaje}.")
+                self.registrar(
+                    "linaje",
+                    f"En {hijo.ciudad or 'la comarca'} nace {hijo.nombre}, primer vástago de la nueva casa {linaje} (rama de {madre.linaje}).",
+                    importancia=58, dominio="historia", x=float(madre.x), y=float(madre.y),
+                )
             hijo.fe = 0.5 * madre.fe + 0.5 * self.devocion
             madre.relaciones[str(hijo.id)] = {"tipo": "familia", "peso": 90, "nombre": hijo.nombre}
             hijo.relaciones[str(madre.id)] = {"tipo": "familia", "peso": 90, "nombre": madre.nombre}
             self.nacimientos += 1
             self.registrar("nacimiento", f"Nace {hijo.nombre} {hijo.linaje} en {hijo.ciudad or 'la aldea'}.", importancia=18)
+
+    def _linaje_nuevo(self, casas: set[str], madre: Agente | None = None) -> str | None:
+        for _ in range(12):
+            if madre is not None and madre.ciudad and self.rng.random() < 0.3:
+                raiz = madre.ciudad.split()[-1]
+                cand = f"{self.rng.choice(LIN_PREF)} {raiz}"
+            else:
+                cand = _linaje(self.rng)
+            if cand not in casas:
+                return cand
+        return None
+
+    # ---------- Migración, residencia y forasteros ----------
+
+    def _ciudades_vivas(self) -> list[dict[str, Any]]:
+        return [l for l in self.lugares if l.get("ciudad") and not l.get("caida")]
+
+    def _actualizar_residencias(self) -> None:
+        """La ciudad de cada aldeano refleja dónde vive realmente."""
+        if self.tick % 48 != 0:
+            return
+        ciudades = self._ciudades_vivas()
+        if not ciudades:
+            return
+        for a in self.vivos:
+            if a.ruta and a.paso_ruta < len(a.ruta) and a.accion == "migrar":
+                continue
+            c = min(ciudades, key=lambda l: (l["x"] - a.x) ** 2 + (l["y"] - a.y) ** 2)
+            if (c["x"] - a.x) ** 2 + (c["y"] - a.y) ** 2 <= 144:
+                a.ciudad = c["nombre"]
+
+    def _migrar(self) -> None:
+        """Flujos migratorios: familias dejan la ciudad más poblada hacia otras
+        con espacio, alimentando la diversidad urbana y geográfica."""
+        if self.tick % 30 != 0:
+            return
+        ciudades = self._ciudades_vivas()
+        v = self.vivos
+        if len(ciudades) < 2 or len(v) < 20:
+            return
+        conteo = {c["nombre"]: 0 for c in ciudades}
+        for a in v:
+            if a.ciudad in conteo:
+                conteo[a.ciudad] += 1
+        origen = max(conteo, key=conteo.get)
+        media = len(v) / len(ciudades)
+        if conteo[origen] < media * 1.4 and self.rng.random() > 0.25:
+            return
+        self._asegurar_regiones()
+        por_nombre = {c["nombre"]: c for c in ciudades}
+        co = por_nombre[origen]
+        reg_o = self.region_en(int(co["x"]), int(co["y"]))
+        destinos = [
+            c for c in ciudades
+            if c["nombre"] != origen and self.region_en(int(c["x"]), int(c["y"])) == reg_o
+        ]
+        if not destinos:
+            return
+        destinos.sort(key=lambda c: conteo.get(c["nombre"], 0))
+        destino = self.rng.choice(destinos[:3])
+        candidatos = [a for a in v if a.ciudad == origen and a.id != self.lider_id and 14 <= a.edad <= 60]
+        if not candidatos:
+            return
+        grupo = self.rng.sample(candidatos, min(len(candidatos), self.rng.randint(1, 4)))
+        dx, dy = int(destino["x"]), int(destino["y"])
+        movidos = 0
+        for a in grupo:
+            camino = self._camino(int(a.x), int(a.y), dx, dy)
+            if len(camino) < 2:
+                continue
+            a.ruta = [[x, y] for x, y in camino[1:]]
+            a.paso_ruta = 0
+            a.tx, a.ty = float(dx), float(dy)
+            a.accion = "migrar"
+            a.ciudad = destino["nombre"]
+            a.recordar(f"Emigró de {origen} a {destino['nombre']} en el año {self.anio}.")
+            movidos += 1
+        if not movidos:
+            return
+        self.vectores.append(VectorVisual(
+            id=f"mig_{self.tick}", tipo="migracion",
+            x1=float(co["x"]), y1=float(co["y"]), x2=float(dx), y2=float(dy),
+            color="#b9a7ff", etiqueta=f"Migración → {destino['nombre']}",
+            intensidad=0.8, creado_tick=self.tick, expira_tick=self.tick + 20, estilo="arco",
+        ))
+        self.registrar(
+            "migracion",
+            f"{movidos} {'aldeano parte' if movidos == 1 else 'aldeanos parten'} de {origen} rumbo a {destino['nombre']} en busca de espacio y fortuna.",
+            importancia=44, dominio="economia", x=float(dx), y=float(dy),
+        )
+
+    def _llegan_forasteros(self) -> None:
+        """Ocasionalmente desembarcan forasteros con apellidos nuevos."""
+        if self.tick % 120 != 0 or self.rng.random() > 0.35:
+            return
+        v = self.vivos
+        if not v or len(v) >= self.techo_poblacion - 2:
+            return
+        ciudades = [c for c in self._ciudades_vivas() if self._hay_agua(int(c["x"]), int(c["y"]), 4)] or self._ciudades_vivas()
+        if not ciudades:
+            return
+        c = self.rng.choice(ciudades)
+        casas = {a.linaje for a in v}
+        linaje = self._linaje_nuevo(casas) or _linaje(self.rng)
+        faccion = self.rng.choice([a.faccion for a in v])
+        n = self.rng.randint(2, 4)
+        nombres = []
+        for _ in range(n):
+            x, y = int(c["x"]), int(c["y"])
+            if self.mapa[y][x] not in TRANSITABLE:
+                x, y = self._casilla_libre(solo_continente=True)
+            a = self._nacer(x, y, edad=self.rng.randint(17, 38), faccion=faccion, linaje=linaje, ciudad=c["nombre"])
+            a.recordar(f"Llegó como forastero a {c['nombre']} en el año {self.anio}.")
+            a.conocimiento = round(self.rng.uniform(10, 60), 1)
+            nombres.append(a.nombre)
+        self.registrar(
+            "forasteros",
+            f"Desembarca en {c['nombre']} la familia {linaje} ({', '.join(nombres)}), forasteros de tierras lejanas.",
+            importancia=62, dominio="historia",
+            titular=f"Forasteros en {c['nombre']}: llega la casa {linaje}",
+            x=float(c["x"]), y=float(c["y"]),
+        )
 
     def _emerger_ciudad(self) -> None:
         """Cuando la civilización crece, surgen nuevas ciudades con separación orgánica."""
@@ -2370,7 +2582,7 @@ class Mundo:
         return f"El ingenio colectivo alumbra «{nombre}»."
 
     def acc_promulgar(self, texto: str, **_) -> str | None:
-        texto = _recortar(texto or "", 140)
+        texto = _cerrar_frase(_recortar(texto or "", 140))
         if not texto or _muy_parecido(texto, self.leyes):
             return None
         self.leyes.append(texto)
@@ -2509,7 +2721,7 @@ class Mundo:
         return f"Se corona la maravilla «{nombre}» en {ciudad_nom or f'({x},{y})'}. {descripcion}".strip()
 
     def acc_promulgar_ley_avanzada(self, texto: str, sobre: str = "", signo: str = "", fuerza=None, **_) -> str | None:
-        texto = _recortar((texto or "").strip(), 120)
+        texto = _cerrar_frase(_recortar((texto or "").strip(), 120))
         if not texto or _muy_parecido(texto, self.leyes):
             return None
         efecto = self._efecto(sobre, signo, fuerza, "mundo")
@@ -2792,19 +3004,171 @@ class Mundo:
             for x in range(1, cfg.MAP_W - 1):
                 if self.mapa[y][x] != PASTO:
                     continue
-                if any(self.mapa[y + dy][x + dx] == BOSQUE for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
-                    if self.rng.random() < 0.02:
-                        nuevos.append((x, y))
-        for x, y in nuevos[:6]:
+                vecinos = sum(1 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if self.mapa[y + dy][x + dx] == BOSQUE)
+                if vecinos and self.rng.random() < 0.012 * vecinos * (0.5 + self.humedad[y][x]):
+                    nuevos.append((x, y))
+        ocupadas = {(e.x, e.y) for e in self.edificios if e.tipo != RUINA}
+        nuevos = [p for p in nuevos if p not in ocupadas]
+        self.rng.shuffle(nuevos)
+        for x, y in nuevos[:10]:
             self.mapa[y][x] = BOSQUE
         if nuevos:
             self.version_mapa += 1
         if self._bosque_total() < cfg.BOSQUE_MIN_CASILLAS:
-            pastos = [(x, y) for y in range(1, cfg.MAP_H - 1) for x in range(1, cfg.MAP_W - 1) if self.mapa[y][x] == PASTO]
-            for _ in range(min(cfg.BOSQUE_NUCLEOS_POR_CICLO, len(pastos))):
-                x, y = self.rng.choice(pastos)
-                self.mapa[y][x] = BOSQUE
-            self.version_mapa += 1
+            pastos = [
+                (x, y) for y in range(1, cfg.MAP_H - 1) for x in range(1, cfg.MAP_W - 1)
+                if self.mapa[y][x] == PASTO and (x, y) not in ocupadas
+            ]
+            if pastos:
+                pastos.sort(key=lambda p: -self.humedad[p[1]][p[0]])
+                top = pastos[: max(8, len(pastos) // 3)]
+                for _ in range(min(cfg.BOSQUE_NUCLEOS_POR_CICLO, len(top))):
+                    x, y = self.rng.choice(top)
+                    self.mapa[y][x] = BOSQUE
+                self.version_mapa += 1
+
+    def _roca_nativa(self, x: int, y: int) -> bool:
+        """Colinas rocosas originales (altas y secas): se revegetan muy lento."""
+        return self.elevacion[y][x] >= 0.58 and self.humedad[y][x] <= 0.58
+
+    def _sucesion_ecologica(self) -> None:
+        """Meteorización y sucesión: la piedra se agrieta, el musgo la cubre y
+        vuelve a ser pradera. Lluvia, ríos, humedad y vecinos verdes aceleran el
+        proceso; heladas y calor lo frenan. Equilibra la petrificación geológica."""
+        if self.tick % 5 != 0:
+            return
+        clima_k = {"lluvia": 2.4, "tormenta": 1.6, "aurora": 1.5, "niebla": 1.3, "nublado": 1.1,
+                   "despejado": 1.0, "viento": 0.9, "calor": 0.45, "helada": 0.25}.get(self.clima, 1.0)
+        cambios: list[tuple[int, int]] = []
+        verdes = (PASTO, BOSQUE)
+        for y in range(1, cfg.MAP_H - 1):
+            fila = self.mapa[y]
+            for x in range(1, cfg.MAP_W - 1):
+                if fila[x] != PIEDRA:
+                    continue
+                vec = 0
+                agua = False
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    t = self.mapa[y + dy][x + dx]
+                    if t in verdes:
+                        vec += 1
+                    elif t == AGUA:
+                        agua = True
+                fert = max(0.25, min(2.0, self.fertilidad[y][x]))
+                p = 0.0016 * fert * (0.6 + self.humedad[y][x]) * (1.0 + 0.9 * vec) * clima_k
+                if agua:
+                    p *= 1.5
+                if self._roca_nativa(x, y):
+                    p *= 0.12
+                if self.rng.random() < p:
+                    cambios.append((x, y))
+        if not cambios:
+            return
+        for x, y in cambios:
+            self.mapa[y][x] = PASTO
+            self.fertilidad[y][x] = max(self.fertilidad[y][x], 0.85)
+        self.version_mapa += 1
+        self._region_de_mapa = -1
+        self._eco_brotes = getattr(self, "_eco_brotes", 0) + len(cambios)
+        if self._eco_brotes >= 60:
+            self._eco_brotes = 0
+            x, y = self.rng.choice(cambios)
+            self.cambios.append({"tick": self.tick, "tipo": "reverdecer", "centro": [x, y], "radio": 3, "casillas": len(cambios)})
+            self.registrar(
+                "reverdecer",
+                "El musgo y la hierba reconquistan la piedra: nuevas praderas brotan sobre las cicatrices de antiguos terremotos.",
+                importancia=46, dominio="ecologia", x=float(x), y=float(y),
+            )
+
+    def _bioma_para(self, x: int, y: int, t: int) -> str:
+        hm = self.humedad[y][x]
+        el = self.elevacion[y][x]
+        lat = abs((y / max(1, cfg.MAP_H - 1)) * 2.0 - 1.0)
+        if t == AGUA:
+            return "oceano" if el < 0.17 else "costa"
+        if t == ARENA:
+            return "estepa" if el >= 0.32 else ("playa" if hm > 0.32 else "duna")
+        if t == PASTO:
+            if hm > 0.68 and el < 0.40:
+                return "pantano"
+            return "tundra" if lat > 0.82 else "pradera"
+        if t == BOSQUE:
+            if el >= 0.58:
+                return "bosque_alto"
+            return "selva" if (lat < 0.35 and hm > 0.68) else "bosque"
+        if t == PIEDRA:
+            return "colina" if self._roca_nativa(x, y) else "roca_viva"
+        return "volcan" if self.biomas[y][x] == "volcan" else "montana"
+
+    def _sincronizar_biomas(self, forzar: bool = False) -> int:
+        """Mantiene el bioma visual coherente con el terreno real."""
+        if not forzar and self._biomas_version == self.version_mapa:
+            return 0
+        self._biomas_version = self.version_mapa
+        n = 0
+        for y in range(cfg.MAP_H):
+            fila_t, fila_b = self.mapa[y], self.biomas[y]
+            for x in range(cfg.MAP_W):
+                t = fila_t[x]
+                if fila_b[x] not in BIOMAS_DE.get(t, ()):
+                    fila_b[x] = self._bioma_para(x, y, t)
+                    n += 1
+        return n
+
+    def _vida_salvaje(self) -> None:
+        """Reproducción y repoblación de fauna: las especies registradas vuelven
+        a habitar el mundo en proporción a la vegetación disponible."""
+        if not self.especies or self.tick % 12 != 0:
+            return
+        vivas = [c for c in self.criaturas if c.vivo]
+        verdes = sum(1 for fila in self.mapa for t in fila if t in (PASTO, BOSQUE))
+        capacidad = int(min(120, 10 + verdes / 12))
+        if len(vivas) >= capacidad:
+            return
+        por_especie: dict[str, list[Criatura]] = {}
+        for c in vivas:
+            por_especie.setdefault(c.especie, []).append(c)
+        nacidas = 0
+        # 1) Reproducción de las especies presentes
+        for esp, grupo in por_especie.items():
+            spec = self.especies.get(esp)
+            if not spec or len(grupo) >= 9:
+                continue
+            adultos = [c for c in grupo if c.edad >= 20]
+            if adultos and self.rng.random() < 0.18 * min(3, len(adultos)):
+                p = self.rng.choice(adultos)
+                ox = _en_mapa(p.x + self.rng.uniform(-1.5, 1.5), cfg.MAP_W)
+                oy = _en_mapa(p.y + self.rng.uniform(-1.5, 1.5), cfg.MAP_H)
+                if spec.get("voladora") or ((self.mapa[int(oy)][int(ox)] == AGUA) == spec.get("acuatica", False)):
+                    self.criaturas.append(Criatura(self.next_criatura, esp, ox, oy, ox, oy, edad=0))
+                    self.next_criatura += 1
+                    nacidas += 1
+        # 2) Recolonización: especies ausentes regresan desde los confines
+        ausentes = [e for e in self.especies if e not in por_especie]
+        if ausentes and self.rng.random() < 0.35:
+            esp = self.rng.choice(ausentes)
+            spec = self.especies[esp]
+            acuatica = bool(spec.get("acuatica"))
+            puestas = []
+            for _ in range(self.rng.randint(2, 4)):
+                if spec.get("voladora"):
+                    x, y = self.rng.randrange(cfg.MAP_W), self.rng.randrange(cfg.MAP_H)
+                elif acuatica:
+                    x, y = self._casilla_de(agua=True)
+                else:
+                    opciones = [(x, y) for y in range(cfg.MAP_H) for x in range(cfg.MAP_W) if self.mapa[y][x] in (PASTO, BOSQUE)]
+                    x, y = self.rng.choice(opciones) if opciones else self._casilla_de(agua=False)
+                self.criaturas.append(Criatura(self.next_criatura, esp, float(x), float(y), float(x), float(y), edad=self.rng.randint(5, 30)))
+                self.next_criatura += 1
+                puestas.append([x, y])
+            nacidas += len(puestas)
+            self.cambios.append({"tick": self.tick, "tipo": "criatura", "especie": esp, "puntos": puestas})
+            if len(vivas) < 5:
+                self.registrar(
+                    "fauna",
+                    f"Tras siglos de silencio, la especie «{esp}» vuelve a verse en el continente ({len(puestas)} ejemplares).",
+                    importancia=55, dominio="ecologia", x=float(puestas[0][0]), y=float(puestas[0][1]),
+                )
 
     def _terraformar_civilizacion(self) -> None:
         if self.tick % 8 != 0:
@@ -2889,6 +3253,8 @@ class Mundo:
         self.lideres.clear()
         self.registrar("extincion", f"Cae la {caida}ª civilización por {causa}; el mundo vuelve a germinar.", importancia=96, dominio="historia")
         self._poblar()
+        self.edad_alcanzada = self._indice_edad_crudo()
+        self._ticks_bajo_umbral = 0
         if bibliotecas:
             for a in self.vivos:
                 a.conocimiento += min(45.0, 7.0 * bibliotecas)
@@ -2925,10 +3291,17 @@ class Mundo:
         self._extincion()
         self._actualizar_fertilidad()
         self._regenerar_bosques()
+        self._sucesion_ecologica()
         self._terraformar_civilizacion()
+        self._vida_salvaje()
         self._mover_caravanas()
+        self._migrar()
+        self._actualizar_residencias()
+        self._llegan_forasteros()
         self._geologia()
         self._procesar_cadena()
+        self._actualizar_edad()
+        self._sincronizar_biomas()
         if len(self.agentes) > cfg.POP_TECHO_DURO * 3:
             self.agentes = [a for a in self.agentes if a.vivo][-cfg.POP_TECHO_DURO:]
 
@@ -2956,10 +3329,10 @@ class Mundo:
         m._rutas = {}
         m.event_engine = copy.deepcopy(self.event_engine)
         m.rng = self.rng.fork_child()
-        m.mapa = self.mapa
+        m.mapa = [fila[:] for fila in self.mapa]
         m.elevacion = self.elevacion
-        m.biomas = self.biomas
-        m.fertilidad = self.fertilidad
+        m.biomas = [fila[:] for fila in self.biomas]
+        m.fertilidad = [fila[:] for fila in self.fertilidad]
         m.rios = self.rios
         return m
 
@@ -3149,6 +3522,8 @@ class Mundo:
             "especies": self.especies,
             "criaturas": [asdict(c) for c in self.criaturas if c.vivo],
             "nombres_edad": {str(k): v for k, v in self.nombres_edad.items()},
+            "edad_alcanzada": self.edad_alcanzada,
+            "ticks_bajo_umbral": self._ticks_bajo_umbral,
             "version_mapa": self.version_mapa,
             "mapa": "".join(str(t) for fila in self.mapa for t in fila),
             "elevacion": self.elevacion,
@@ -3180,8 +3555,10 @@ class Mundo:
         m.guerras = int(d.get("guerras", 0))
         m.edades_doradas = int(d.get("edades_doradas", 0))
         m.inventos = list(d.get("inventos", []))
-        m.leyes = list(d.get("leyes", []))
+        m.leyes = [_cerrar_frase(l) for l in d.get("leyes", [])]
         m.leyes_activas = list(d.get("leyes_activas", []))
+        for l in m.leyes_activas:
+            l["texto"] = _cerrar_frase(l.get("texto", ""))
         m.maravillas = set(d.get("maravillas", []))
         m.oficios_extra = list(d.get("oficios_extra", []))
         m.gremios = list(d.get("gremios", []))
@@ -3249,4 +3626,10 @@ class Mundo:
         m.eventos = []
         if not m.agentes:
             m._poblar()
+        if "edad_alcanzada" in d:
+            m.edad_alcanzada = int(d["edad_alcanzada"])
+            m._ticks_bajo_umbral = int(d.get("ticks_bajo_umbral", 0))
+        else:
+            m.edad_alcanzada = m._indice_edad_crudo()
+        m._sincronizar_biomas(forzar=True)
         return m

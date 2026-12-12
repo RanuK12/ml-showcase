@@ -77,7 +77,7 @@ function colorParaTile(t, x, y) {
 // ============================================================
 let scene, camera, renderer, raycaster, mouse;
 let contenedorEl, tooltipEl, etiquetasCiudadesEl;
-let mapa = null, ancho = 0, alto = 0;
+let mapa = null, ancho = 0, alto = 0, rios3D = [], biomas3D = null;
 let snap = null, tSnap = 0, msPorTick = 2000, versionMapaActual = -1;
 let ultimoSnapRecibido = 0;
 
@@ -86,7 +86,7 @@ let meshesTerreno = {};
 let meshAgua = null, aguaCount = 0;
 let meshArboles = null, meshMontanasPicos = null;
 let meshCaminos = null, meshCalles = null, meshPlazas = null;
-let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup;
+let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup;
 let particulasClima = null;
 let solMesh, solCoronaMesh, solRayosMesh, lunaMesh, lunaHaloMesh, estrellasMesh;
 let sunLight, moonLight, hemiLight, ambientLight;
@@ -183,6 +183,8 @@ export function recibirSnapshot3D(nuevoSnap, mapaData = null) {
     mapa = mapaData.mapa;
     ancho = mapaData.ancho || ancho || 64;
     alto = mapaData.alto || alto || 40;
+    if (mapaData.rios) rios3D = mapaData.rios;
+    if (mapaData.biomas) biomas3D = mapaData.biomas;
   }
   if (nuevoSnap) procesarSnapshot(nuevoSnap);
 }
@@ -266,7 +268,9 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   ciudadesDetallesGroup = new THREE.Group();
   lucesNocheGroup = new THREE.Group();
   combateGroup = new THREE.Group();
-  scene.add(edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup);
+  riosGroup = new THREE.Group();
+  eventos3DGroup = new THREE.Group();
+  scene.add(edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup);
 
   crearAstros();
 
@@ -321,6 +325,8 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
     mapa = opts.mapaData.mapa;
     ancho = opts.mapaData.ancho || 64;
     alto = opts.mapaData.alto || 40;
+    if (opts.mapaData.rios) rios3D = opts.mapaData.rios;
+    if (opts.mapaData.biomas) biomas3D = opts.mapaData.biomas;
     if (opts.snapshotInicial) procesarSnapshot(opts.snapshotInicial);
   } else {
     cargarEstadoInicial();
@@ -682,9 +688,58 @@ function procesarSnapshot(nuevo) {
   if (relojEl) {
     const hora = snap.hora_dia !== undefined ? snap.hora_dia : 12;
     const clima = snap.clima || 'despejado';
-    const ICONO_CLIMA = { despejado:'☀️', nublado:'☁️', lluvia:'🌧', tormenta:'⛈', niebla:'🌫', calor:'🔥', helada:'❄️', viento:'🍃' };
+    const ICONO_CLIMA = { despejado:'☀️', nublado:'☁️', lluvia:'🌧', tormenta:'⛈', niebla:'🌫', calor:'🔥', helada:'❄️', viento:'🍃', aurora:'🌌' };
     const iconoHora = (hora >= 20 || hora < 6) ? '🌙' : (hora < 8 ? '🌅' : (hora >= 18 ? '🌇' : ''));
-    relojEl.textContent = (ICONO_CLIMA[clima] || '☀️') + ' ' + clima + ' ' + iconoHora + ' · año ' + snap.anio + ' · día ' + snap.tick;
+    relojEl.textContent = (ICONO_CLIMA[clima] || '☀️') + ' ' + clima + ' ' + iconoHora + ' · Año ' + snap.anio;
+  }
+  actualizarHacesEventos3D();
+}
+
+function buildRivers3D() {
+  if (!riosGroup) return;
+  while (riosGroup.children.length) {
+    const ch = riosGroup.children.pop();
+    if (ch.geometry) ch.geometry.dispose();
+    if (ch.material) ch.material.dispose();
+  }
+  if (!rios3D || !rios3D.length || !mapa) return;
+  const matRio = new THREE.MeshBasicMaterial({ color: 0x3ec8f5, transparent: true, opacity: 0.78 });
+  for (const rio of rios3D) {
+    if (!rio || rio.length < 2) continue;
+    const pts = rio.map(([rx, ry]) => {
+      const ix = Math.max(0, Math.min(ancho - 1, Math.round(rx)));
+      const iy = Math.max(0, Math.min(alto - 1, Math.round(ry)));
+      const t = mapa[iy]?.[ix] ?? PASTO;
+      return new THREE.Vector3(rx, (ALTURA_SUELO[t] || 0.4) + 0.06, ry);
+    });
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const tube = new THREE.TubeGeometry(curve, Math.max(12, pts.length * 3), 0.14, 5, false);
+    riosGroup.add(new THREE.Mesh(tube, matRio));
+  }
+}
+
+function actualizarHacesEventos3D() {
+  if (!eventos3DGroup || !snap) return;
+  while (eventos3DGroup.children.length) {
+    const ch = eventos3DGroup.children.pop();
+    if (ch.geometry) ch.geometry.dispose();
+    if (ch.material) ch.material.dispose();
+  }
+  for (const arc of (snap.arcos || []).slice(0, 6)) {
+    const col = new THREE.Color(arc.color || '#9b7dff');
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.45, 7.5, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.24, side: THREE.DoubleSide })
+    );
+    beam.position.set(arc.x, 4.1, arc.y);
+    eventos3DGroup.add(beam);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.6, 0.88, 20),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(arc.x, 0.55, arc.y);
+    eventos3DGroup.add(ring);
   }
 }
 
@@ -840,6 +895,7 @@ function buildTerrain() {
     meshCalles.instanceMatrix.needsUpdate = true;
     scene.add(meshCalles);
   }
+  buildRivers3D();
 
   const ciudades = ((snap && snap.lugares) || []).filter(l => l.ciudad && !l.caida);
   if (ciudades.length > 0) {
@@ -1579,18 +1635,18 @@ function mostrarAvisoGeo(tipo) {
   if (!cont) {
     cont = document.createElement('div');
     cont.id = 'avisos-geo';
-    cont.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);' +
-      'z-index:9999;display:flex;flex-direction:column;gap:8px;pointer-events:none;';
+    cont.style.cssText = 'position:fixed;top:108px;left:50%;transform:translateX(-50%);' +
+      'z-index:9999;display:flex;flex-direction:column;gap:6px;pointer-events:none;';
     document.body.appendChild(cont);
   }
   const av = document.createElement('div');
   av.textContent = texto;
   av.style.cssText = 'background:rgba(8,12,20,.92);border:1px solid #e8b64c;' +
-    'color:#f0d078;padding:10px 22px;border-radius:10px;' +
-    'font-family:Nunito,system-ui,sans-serif;font-weight:800;font-size:15px;' +
+    'color:#f0d078;padding:7px 16px;border-radius:10px;' +
+    'font-family:Nunito,system-ui,sans-serif;font-weight:800;font-size:13px;' +
     'box-shadow:0 0 18px rgba(232,182,76,.35);transition:opacity 1.2s;white-space:nowrap;';
   cont.appendChild(av);
-  while (cont.children.length > 3) cont.firstChild.remove();
+  while (cont.children.length > 2) cont.firstChild.remove();
   setTimeout(() => { av.style.opacity = '0'; }, 5200);
   setTimeout(() => { av.remove(); }, 6600);
 }

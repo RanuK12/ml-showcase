@@ -22,6 +22,8 @@ const BIOMA_COLOR = {
   bosque_alto: '#2a5e40',
   tundra: '#7b9999',
   colina: '#76808a',
+  roca_viva: '#7e8690',
+  ceniza: '#635c63',
   montana: '#5d6673',
   volcan: '#4e424a',
 };
@@ -86,6 +88,8 @@ export class MotorVectorial {
       vectores: true,
       rutas_comercio: true,
       territorios: true,
+      halos_ilustres: true,
+      facciones_territorio: false,
       fertilidad: false,
       etiquetas: true,
       pensamientos: true,
@@ -988,7 +992,8 @@ export class MotorVectorial {
     this._drawOceanShimmer(g, z);
     if (this.capas.rios) this._drawRiverFlow(g, z);
 
-    // 3. Territorios de ciudades y halo nocturno
+    // 3. Territorios de ciudades, fronteras de facciones (opcional) y halo nocturno
+    if (this.capas.facciones_territorio) this._drawFactionBorders(g, z);
     if (this.capas.territorios) this._drawTerritories(g, z, esNoche);
 
     // 4. Red persistente de Comercio y Diplomacia entre ciudades
@@ -1425,12 +1430,45 @@ export class MotorVectorial {
     }
   }
 
+  _drawFactionBorders(g, z) {
+    const cius = (this.snap?.lugares || []).filter(l => l.ciudad && !l.caida);
+    const facs = this.snap?.facciones || [];
+    if (!cius.length || !facs.length || !this.mapa) return;
+    const colFac = Object.create(null);
+    for (const f of facs) colFac[f.nombre] = f.color || '#64c8f0';
+    // Facción dominante por ciudad según los ciudadanos más cercanos
+    const facCiudad = cius.map(c => {
+      const votos = Object.create(null);
+      for (const a of (this.snap?.agentes || [])) {
+        const d2 = (a.x - c.x) ** 2 + (a.y - c.y) ** 2;
+        if (d2 < 120) votos[a.f] = (votos[a.f] || 0) + 1;
+      }
+      const gan = Object.entries(votos).sort((a, b) => b[1] - a[1])[0];
+      return { x: c.x, y: c.y, color: (gan && colFac[gan[0]]) || facs[0].color || '#64c8f0' };
+    });
+    g.save();
+    g.globalAlpha = 0.19;
+    const paso = 2;
+    for (let y = 0; y < this.alto; y += paso) {
+      for (let x = 0; x < this.ancho; x += paso) {
+        if (this.mapa[y]?.[x] === AGUA) continue;
+        let mejor = facCiudad[0], bestD = 1e9;
+        for (const fc of facCiudad) {
+          const d = (fc.x - x) ** 2 + (fc.y - y) ** 2;
+          if (d < bestD) { bestD = d; mejor = fc; }
+        }
+        g.fillStyle = mejor.color;
+        g.fillRect(x * z, y * z, paso * z + 0.5, paso * z + 0.5);
+      }
+    }
+    g.restore();
+  }
+
   _drawRelicsAndArcs(g, z) {
     for (const r of (this.snap?.reliquias || [])) {
       const rx = (r.x + 0.5) * z, ry = (r.y + 0.5) * z - z * 0.45;
       g.save();
       g.translate(rx, ry + Math.sin(this.time * 2.5 + rx) * 2.5);
-      // Halo sutil de reliquia
       g.fillStyle = (r.color || '#f5d372') + '33';
       g.beginPath();
       g.arc(0, 0, Math.max(6, z * 0.32), 0, Math.PI * 2);
@@ -1443,33 +1481,47 @@ export class MotorVectorial {
       g.restore();
     }
 
+    // Agrupar arcos en la misma ciudad / zona para evitar colisión de etiquetas
+    const grupos = [];
     for (const a of (this.snap?.arcos || [])) {
-      const ax = (a.x + 0.5) * z, ay = (a.y + 0.5) * z;
-      const pct = (a.etapa || 1) / Math.max(1, a.max_etapas || 4);
+      const grp = grupos.find(gr => Math.hypot(gr.x - a.x, gr.y - a.y) < 2.4);
+      if (grp) grp.items.push(a);
+      else grupos.push({ x: a.x, y: a.y, items: [a] });
+    }
+    const maxW = this.ancho * z;
+    for (const gr of grupos) {
+      const a0 = gr.items[0];
+      const ax = (gr.x + 0.5) * z, ay = (gr.y + 0.5) * z;
+      const pct = (a0.etapa || 1) / Math.max(1, a0.max_etapas || 4);
       g.save();
-      // Anillo de fondo
       g.strokeStyle = 'rgba(255,255,255,0.16)';
       g.lineWidth = 2.6;
       g.beginPath();
       g.arc(ax, ay, z * 0.98, 0, Math.PI * 2);
       g.stroke();
-      // Progreso del arco
-      g.strokeStyle = a.color || '#9b7dff';
+      g.strokeStyle = a0.color || '#9b7dff';
       g.lineWidth = 2.8;
       g.beginPath();
       g.arc(ax, ay, z * 0.98, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
       g.stroke();
       if (z >= 14) {
         g.font = '700 10px "Space Grotesk", system-ui, sans-serif';
-        const txt = `📖 ${a.titulo.slice(0, 22)} (${a.etapa}/${a.max_etapas})`;
+        const txt = gr.items.length > 1
+          ? `📖 ${gr.items.length} arcos · ${a0.titulo.slice(0, 16)} (${a0.etapa}/${a0.max_etapas})`
+          : `📖 ${a0.titulo.slice(0, 22)} (${a0.etapa}/${a0.max_etapas})`;
         const tw = g.measureText(txt).width + 12;
-        g.fillStyle = 'rgba(9, 13, 22, 0.80)';
+        const bx = clamp(ax - tw / 2, 8, Math.max(8, maxW - tw - 8));
+        const by = ay + z * 1.12;
+        g.fillStyle = 'rgba(9, 13, 22, 0.86)';
+        g.strokeStyle = (a0.color || '#9b7dff') + '88';
+        g.lineWidth = 1;
         g.beginPath();
-        g.roundRect(ax - tw / 2, ay + z * 1.12, tw, 17, 6);
+        g.roundRect(bx, by, tw, 17, 6);
         g.fill();
+        g.stroke();
         g.fillStyle = '#ffffff';
         g.textAlign = 'center';
-        g.fillText(txt, ax, ay + z * 1.12 + 12);
+        g.fillText(txt, bx + tw / 2, by + 12);
       }
       g.restore();
     }
@@ -1540,12 +1592,22 @@ export class MotorVectorial {
       g.ellipse(px, (vis.y + 0.5) * z + r * 0.8, r * 0.85, r * 0.42, 0, 0, Math.PI * 2);
       g.fill();
 
-      if (a.j || a.l) {
-        g.strokeStyle = a.j ? '#ffd75e' : '#9b7dff';
-        g.lineWidth = 1.6;
+      if (this.capas.halos_ilustres && (a.j || a.l || a.rel)) {
+        const colHalo = a.j ? '#ffd75e' : a.l ? '#b993ff' : '#3dd9a8';
+        const pulso = 1.55 + Math.sin(this.time * 3.2 + a.i) * 0.28;
+        g.save();
+        g.strokeStyle = colHalo;
+        g.globalAlpha = 0.85;
+        g.lineWidth = a.j ? 2.0 : 1.5;
         g.beginPath();
-        g.arc(px, py, r * 1.65, 0, Math.PI * 2);
+        g.arc(px, py, r * pulso, 0, Math.PI * 2);
         g.stroke();
+        g.globalAlpha = 0.18;
+        g.fillStyle = colHalo;
+        g.beginPath();
+        g.arc(px, py, r * (pulso + 0.55), 0, Math.PI * 2);
+        g.fill();
+        g.restore();
       }
 
       g.fillStyle = COLOR_OFICIO[a.o] || `hsl(${a.c || 200}, 58%, 58%)`;

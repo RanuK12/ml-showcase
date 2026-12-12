@@ -365,3 +365,85 @@ def test_tope_facciones_y_poda_vacias():
 
     # Rechazar nombres redundantes tipo 'Época Décima Edad'
     assert m.acc_nombrar_era("Época Décima Edad") is None
+
+
+def test_sucesion_ecologica_y_fauna():
+    from ranuk_world.world import PIEDRA, PASTO, BOSQUE
+
+    m = Mundo(semilla=777, determinista=True)
+    # Petrificar todo el pasto en piedra (simular escenario Año 2542)
+    for y in range(1, len(m.mapa) - 1):
+        for x in range(1, len(m.mapa[0]) - 1):
+            if m.mapa[y][x] == PASTO:
+                m.mapa[y][x] = PIEDRA
+    m.clima = "lluvia"
+    for t in range(1, 120):
+        m.tick = t * 5
+        m._sucesion_ecologica()
+    pasto_nuevo = sum(1 for fila in m.mapa for c in fila if c == PASTO)
+    assert pasto_nuevo > 0, "La sucesión ecológica debe reconquistar piedra a pasto"
+    m._sincronizar_biomas(forzar=True)
+    # Fauna: vaciar criaturas vivas pero mantener especies registradas -> debe repoblar
+    m.acc_crear_criatura("ciervo solar", "pasta en praderas", "manada", "felicidad", "sube", 1)
+    m.criaturas.clear()
+    for t in range(1, 20):
+        m.tick = t * 12
+        m._vida_salvaje()
+    assert len([c for c in m.criaturas if c.vivo]) > 0, "La fauna debe recolonizar el continente"
+
+
+def test_era_monotonica_sin_ping_pong():
+    from ranuk_world.world import umbral_edad
+
+    m = Mundo(semilla=888, determinista=True)
+    # Subir a Era 2
+    m.vivos[0].conocimiento = umbral_edad(2) + 50
+    m._actualizar_edad()
+    assert m.indice_edad == 2
+    # Si el sabio pierde conocimiento justo por debajo del umbral (pero > 50%), NO debe retroceder
+    m.vivos[0].conocimiento = umbral_edad(2) * 0.85
+    m._actualizar_edad()
+    assert m.indice_edad == 2
+
+
+def test_concordancia_genero_y_cierre_frases():
+    from ranuk_world.events.genesis import corregir_concordancia
+    from ranuk_world.world import _cerrar_frase
+
+    assert corregir_concordancia("Sinfonía Mecánico de Vertidas (Espejado)") == "Sinfonía Mecánica de Vertidas (Espejada)"
+    assert corregir_concordancia("Herejía Silencioso") == "Herejía Silenciosa"
+    assert corregir_concordancia("Pacto Luminoso") == "Pacto Luminoso"
+    limpia = _cerrar_frase("Cada aldea debe unir sus cantos ancestrales en una melodía colectiva que resuene en el Val")
+    assert limpia.endswith(".")
+    assert not limpia.endswith("Val.")
+    assert not limpia.endswith("el.")
+
+
+def test_poda_tres_niveles_y_salon_personajes(tmp_path):
+    from ranuk_world.store import Store
+    from ranuk_world.server import _construir_salon_personajes, _construir_ficha_personaje, _biografia_procedural
+
+    st = Store(str(tmp_path / "test_v45.db"))
+    m = Mundo(semilla=909, determinista=True)
+    # Insertar 15 eventos rutina + 15 hitos + 10 icónicos y probar poda con límites chicos
+    for i in range(15):
+        st.registrar_evento({"tick": i, "anio": 1, "era": m.era, "tipo": "obra", "texto": f"r{i}", "importancia": 30})
+        st.registrar_evento({"tick": i, "anio": 1, "era": m.era, "tipo": "guerra", "texto": f"h{i}", "importancia": 78})
+    for i in range(10):
+        st.registrar_evento({"tick": i, "anio": 1, "era": m.era, "tipo": "era", "texto": f"ic{i}", "importancia": 92})
+    with st._lock:
+        st._podar_cronica_unlocked(max_rutina=5, max_hitos=6, max_iconicos=4)
+        st._con.commit()
+    assert st.total_eventos() == 15
+
+    # Salón de personajes + caché de biografía
+    salon = _construir_salon_personajes(m, st)
+    assert len(salon["vivos_notables"]) > 0
+    primero = salon["vivos_notables"][0]
+    ficha = _construir_ficha_personaje(m, "vivo", {"id": primero["id"]})
+    assert ficha is not None
+    bio = _biografia_procedural(ficha)
+    assert len(bio) > 30
+    st.guardar_biografia(primero["clave"], primero["nombre"], bio, "archivo", m.anio)
+    assert st.leer_biografia(primero["clave"])["texto"] == bio
+    st.cerrar()
