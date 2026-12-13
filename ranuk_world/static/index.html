@@ -73,22 +73,22 @@
   #hud-stats { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 1; justify-content: center; }
   #hud-stats::-webkit-scrollbar { display: none; }
   .pill {
-    display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
-    padding: 3px 6px; border-radius: 999px; font-size: 10px; color: var(--dim);
+    display: inline-flex; align-items: center; gap: 2.5px; white-space: nowrap;
+    padding: 2.5px 5px; border-radius: 999px; font-size: 9.5px; color: var(--dim);
     background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.06);
   }
-  .pill b { font: 700 10px var(--font-mono); color: var(--txt); }
+  .pill b { font: 700 9.5px var(--font-mono); color: var(--txt); }
   .pill.oro b { color: var(--oro); }
   .pill.verde b { color: var(--verde); }
   .pill.violeta b { color: var(--violeta); }
   .pill.celeste b { color: var(--celeste); }
 
-  .hud-links { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .hud-links { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
   .nav-chip {
-    text-decoration: none; color: var(--dim); font: 600 10.5px var(--font-display);
-    padding: 4px 8px; border-radius: 999px; border: 1px solid var(--borde);
+    text-decoration: none; color: var(--dim); font: 600 10px var(--font-display);
+    padding: 3.5px 7px; border-radius: 999px; border: 1px solid var(--borde);
     background: rgba(255,255,255,0.04); transition: all 0.15s; cursor: pointer;
-    display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
   }
   .nav-chip:hover { color: var(--txt); border-color: var(--borde-oro); background: rgba(232,184,86,0.12); }
   .nav-chip.activo { color: #161006; background: var(--oro); border-color: var(--oro); font-weight: 700; }
@@ -147,6 +147,9 @@
     backdrop-filter: blur(10px); box-shadow: 0 8px 20px rgba(0,0,0,0.45);
   }
   #dock-3d.visible { display: inline-flex; }
+  #dock-3d .btn { color: #d8eeff; font-size: 11px; }
+  #dock-3d .btn:hover { background: rgba(100,200,240,0.2); color: #fff; }
+  #dock-3d .btn.activo { background: rgba(100,200,240,0.28); border-color: var(--celeste); color: #fff; }
   .char-card { padding: 9px 11px; border-radius: 10px; background: var(--panel); border: 1px solid var(--borde); display: flex; flex-direction: column; gap: 5px; }
   .char-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .char-name { font: 700 12px var(--font-display); color: #f6e7c1; }
@@ -428,9 +431,10 @@
     </div>
 
     <div class="hud-links">
-      <button class="nav-chip activo" id="btn-vista-2d" onclick="cambiarVista('2d')">🗺 Vector 2D</button>
+      <button class="nav-chip activo" id="btn-vista-2d" onclick="cambiarVista('2d')">🗺 2D</button>
       <button class="nav-chip" id="btn-vista-3d" onclick="cambiarVista('3d')">🧊 3D</button>
-      <a class="nav-chip" href="/stats">Gráficos</a>
+      <a class="nav-chip" href="/historia">📖 Historia</a>
+      <a class="nav-chip" href="/stats">📊 Stats</a>
     </div>
   </div>
 
@@ -496,8 +500,9 @@
   <!-- TAB 1: CRÓNICA -->
   <div class="tab-panel activo" id="tab-cronica">
     <div class="filter-bar" id="filtros-cronica">
-      <button class="f-chip activo" onclick="setFiltroCronica('todos', this)">Todos</button>
-      <button class="f-chip" onclick="setFiltroCronica('importantes', this)">⭐ Importantes</button>
+      <button class="f-chip activo" onclick="setFiltroCronica('relevantes', this)">📌 Relevantes</button>
+      <button class="f-chip" onclick="setFiltroCronica('importantes', this)">⭐ Hitos</button>
+      <button class="f-chip" onclick="setFiltroCronica('todos', this)">Todo</button>
       <button class="f-chip" onclick="setFiltroCronica('absurdo', this)">🐐 Absurdo</button>
       <button class="f-chip" onclick="setFiltroCronica('cosmos', this)">☄️ Cosmos</button>
       <button class="f-chip" onclick="setFiltroCronica('politica', this)">⚔️ Política</button>
@@ -709,12 +714,12 @@
 </aside>
 
 <script type="module">
-import { MotorVectorial } from '/js/mundo_vector.js?v=45';
-import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=45';
+import { MotorVectorial } from '/js/mundo_vector.js?v=46';
+import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=46';
 
 const $ = (id) => document.getElementById(id);
 let ultimoSnap = null;
-let filtroCronica = 'todos';
+let filtroCronica = 'relevantes';
 let ultimoFlashId = '';
 let dominiosMeta = {};
 let vistaActual = '2d';
@@ -930,7 +935,7 @@ window.cambiarVista = async (vista) => {
     try {
       if (!mod3D) {
         mostrarToast('Cargando escena 3D interactiva...');
-        mod3D = await import('/js/mundo3d.js?v=45');
+        mod3D = await import('/js/mundo3d.js?v=46');
         mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
           externo: true,
           x: cx,
@@ -941,7 +946,7 @@ window.cambiarVista = async (vista) => {
       } else {
         mod3D.reanudarMundo3D(cx, cy);
       }
-      mostrarToast('Vista 3D activa · Arrastrar: mover · Shift+Arrastrar / Clic der.: orbitar · Q/E: rotar', 3600);
+      mostrarToast('Vista 3D · Arrastrar: mover · Shift/Clic der.: orbitar · Q/E: rotar', 2800);
     } catch (err) {
       mostrarToast('No se pudo inicializar WebGL 3D; volviendo a Vector 2D');
       window.cambiarVista('2d');
@@ -1205,7 +1210,8 @@ function pintarQuantumYLeyes(s) {
 async function cargarNoticias() {
   try {
     let url = '/api/news?limite=60';
-    if (filtroCronica === 'importantes') url += '&min_importancia=68';
+    if (filtroCronica === 'relevantes') url += '&min_importancia=55';
+    else if (filtroCronica === 'importantes') url += '&min_importancia=74';
     else if (filtroCronica !== 'todos') url += '&dominio=' + encodeURIComponent(filtroCronica);
     const d = await (await fetch(url)).json();
     const lista = $('lista-cronica');

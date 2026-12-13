@@ -447,3 +447,27 @@ def test_poda_tres_niveles_y_salon_personajes(tmp_path):
     st.guardar_biografia(primero["clave"], primero["nombre"], bio, "archivo", m.anio)
     assert st.leer_biografia(primero["clave"])["texto"] == bio
     st.cerrar()
+
+
+def test_archivo_historico_capitulos_y_export(tmp_path):
+    from ranuk_world import history_book, stats
+    from ranuk_world.store import Store
+
+    st = Store(str(tmp_path / "test_hist.db"))
+    hist = stats.Historia(str(tmp_path / "hist.csv"))
+    m = Mundo(semilla=404, determinista=True)
+    # Simular 2 siglos de registros en historia.csv
+    for anio in (0, 50, 120, 210):
+        m.tick = anio * 24
+        hist.registrar(m.snapshot())
+    st.registrar_evento({"tick": 120 * 24, "anio": 120, "era": m.era, "tipo": "guerra", "texto": "Gran batalla", "importancia": 88})
+
+    res = history_book.construir_resumen_hasta_hoy(m, st, hist)
+    assert res["total_siglos"] >= 3
+    assert len(res["capitulos"]) >= 3
+    md = history_book.exportar_markdown(res)
+    assert "# Archivo Histórico de Mundo Ranuk" in md
+    assert "Siglo I" in md
+    bol = history_book.formatear_boletin_telegram_html(res)
+    assert "Boletín de Mundo Ranuk" in bol
+    st.cerrar()

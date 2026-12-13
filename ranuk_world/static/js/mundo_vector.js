@@ -887,14 +887,21 @@ export class MotorVectorial {
   }
 
   _traceSmoothPath(g, pts, scale) {
-    g.beginPath();
-    g.moveTo(pts[0][0] * scale, pts[0][1] * scale);
+    if (!pts || pts.length < 2) return;
+    const clean = [pts[0]];
     for (let i = 1; i < pts.length - 1; i++) {
-      const mx = ((pts[i][0] + pts[i + 1][0]) * 0.5) * scale;
-      const my = ((pts[i][1] + pts[i + 1][1]) * 0.5) * scale;
-      g.quadraticCurveTo(pts[i][0] * scale, pts[i][1] * scale, mx, my);
+      const prev = clean[clean.length - 1];
+      if (Math.hypot(pts[i][0] - prev[0], pts[i][1] - prev[1]) >= 0.9) clean.push(pts[i]);
     }
-    const last = pts[pts.length - 1];
+    clean.push(pts[pts.length - 1]);
+    g.beginPath();
+    g.moveTo(clean[0][0] * scale, clean[0][1] * scale);
+    for (let i = 1; i < clean.length - 1; i++) {
+      const mx = ((clean[i][0] + clean[i + 1][0]) * 0.5) * scale;
+      const my = ((clean[i][1] + clean[i + 1][1]) * 0.5) * scale;
+      g.quadraticCurveTo(clean[i][0] * scale, clean[i][1] * scale, mx, my);
+    }
+    const last = clean[clean.length - 1];
     g.lineTo(last[0] * scale, last[1] * scale);
   }
 
@@ -1076,6 +1083,11 @@ export class MotorVectorial {
 
   _drawTerritories(g, z, esNoche) {
     const ciudades = (this.snap?.lugares || []).filter(l => l.ciudad && !l.caida);
+    if (!ciudades.length) return;
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, this.ancho * z, this.alto * z);
+    g.clip();
     for (const c of ciudades) {
       const r = (4.2 + Math.min(3, c.crecida || 0) * 1.6) * z;
       const cx = (c.x + 0.5) * z, cy = (c.y + 0.5) * z;
@@ -1096,6 +1108,7 @@ export class MotorVectorial {
       g.stroke();
       g.restore();
     }
+    g.restore();
   }
 
   _drawTradeAndDiplomacyNetwork(g, z) {
@@ -1712,11 +1725,15 @@ export class MotorVectorial {
         const tw = g.measureText(txt).width + 16;
         const th = 20;
         let yBase = py - z * 2.4 - u * 20;
-        let box = { x: px - tw / 2, y: yBase - 12, w: tw, h: th };
+        let box = {
+          x: clamp(px - tw / 2, 10, Math.max(10, this.ancho * z - tw - 10)),
+          y: clamp(yBase - 12, 10, Math.max(10, this.alto * z - th - 10)),
+          w: tw, h: th,
+        };
         // Desplazar hacia arriba si choca con una ciudad o con la otra píldora
         for (let intento = 0; intento < 5; intento++) {
           if (!ocupadas.some(o => overlap(box, o))) break;
-          box.y -= 24;
+          box.y = Math.max(10, box.y - 24);
         }
         ocupadas.push(box);
         pillsDibujadas++;

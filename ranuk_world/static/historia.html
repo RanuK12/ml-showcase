@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>Archivo Histórico — Mundo Ranuk v4</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: dark;
+    --fondo: #070b13;
+    --panel: #0d1322;
+    --panel2: #121a2e;
+    --borde: rgba(148,163,184,0.16);
+    --borde-oro: rgba(232,184,86,0.38);
+    --txt: #f1f5f9;
+    --dim: #8b98b2;
+    --oro: #e8b856;
+    --celeste: #64c8f0;
+    --verde: #3dd9a8;
+    --violeta: #9b7dff;
+    --rojo: #f05e68;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--fondo); color: var(--txt); font: 13.5px/1.6 "Inter", system-ui, sans-serif; }
+  body { padding: 22px 26px 70px; }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 14px 18px; border-radius: 14px; margin-bottom: 18px;
+    background: rgba(13,19,34,0.92); border: 1px solid var(--borde-oro);
+    box-shadow: 0 10px 28px rgba(0,0,0,0.4);
+  }
+  h1 { font: 700 17px/1.1 "Space Grotesk", sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--oro); margin: 0 0 4px; }
+  .sub { color: var(--dim); font: 500 11.5px "JetBrains Mono", monospace; }
+  .nav-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .btn {
+    text-decoration: none; color: #dbe7f5; font: 600 11.5px "Space Grotesk", sans-serif;
+    padding: 6px 13px; border-radius: 999px; border: 1px solid var(--borde);
+    background: rgba(255,255,255,0.04); cursor: pointer; transition: all 0.15s;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn:hover { color: #fff; border-color: var(--borde-oro); background: rgba(232,184,86,0.14); }
+  .btn.primary { color: #161006; background: var(--oro); border-color: var(--oro); font-weight: 700; }
+  .btn.celeste { color: #071822; background: var(--celeste); border-color: var(--celeste); font-weight: 700; }
+  .btn:disabled { opacity: 0.55; cursor: wait; }
+
+  .kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+  @media (max-width: 1020px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .kpi {
+    background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; padding: 11px 13px;
+    border-left: 3px solid var(--ac, var(--oro));
+  }
+  .kpi .k { font: 600 10px "Space Grotesk", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .kpi .v { font: 700 20px/1.2 "JetBrains Mono", monospace; margin-top: 3px; }
+  .kpi .d { font-size: 11px; color: #b9c4d8; margin-top: 2px; }
+
+  .grid2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; margin-bottom: 20px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--borde); border-radius: 12px; padding: 16px 18px;
+  }
+  .card h2 {
+    font: 700 11px "Space Grotesk", sans-serif; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--oro); margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .badge {
+    font: 600 10px "JetBrains Mono", monospace; padding: 2px 8px; border-radius: 999px;
+    background: rgba(100,200,240,0.16); color: #9fe7ff;
+  }
+  .sintesis {
+    font-size: 14px; line-height: 1.68; color: #e6eefb;
+    background: rgba(232,184,86,0.06); border-left: 3px solid var(--oro);
+    padding: 12px 14px; border-radius: 0 8px 8px 0; margin-bottom: 10px;
+  }
+  .hito-row {
+    padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,0.025);
+    border: 1px solid rgba(255,255,255,0.05); margin-bottom: 7px;
+  }
+  .hito-row .meta { font: 600 10.5px "JetBrains Mono", monospace; color: var(--celeste); }
+  .hito-row .tit { font-weight: 600; color: #f5f7fb; margin-top: 2px; }
+
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin: 22px 0 12px;
+  }
+  .toolbar h2 { font: 700 13px "Space Grotesk", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--oro); margin: 0; }
+  .search {
+    background: var(--panel); border: 1px solid var(--borde); border-radius: 999px;
+    color: var(--txt); padding: 6px 14px; font-size: 12px; min-width: 240px;
+  }
+
+  .cap-list { display: flex; flex-direction: column; gap: 10px; }
+  details.cap {
+    background: var(--panel); border: 1px solid var(--borde); border-radius: 12px; overflow: hidden;
+  }
+  details.cap[open] { border-color: rgba(100,200,240,0.4); }
+  details.cap summary {
+    list-style: none; cursor: pointer; padding: 12px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  details.cap summary::-webkit-details-marker { display: none; }
+  .cap-title { font: 700 13.5px "Space Grotesk", sans-serif; color: #f7e9c4; }
+  .cap-era { font-size: 11px; color: var(--celeste); margin-left: 8px; }
+  .cap-resumen { font-size: 12px; color: var(--dim); margin-top: 3px; }
+  .cap-body { padding: 0 16px 14px; border-top: 1px solid rgba(255,255,255,0.05); }
+  .cap-nar {
+    margin: 10px 0; padding: 10px 12px; border-radius: 8px;
+    background: rgba(100,200,240,0.07); border-left: 3px solid var(--celeste);
+    color: #e4f0fb; font-size: 13px; line-height: 1.6;
+  }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+  .chip {
+    font: 600 10.5px "JetBrains Mono", monospace; padding: 3px 8px; border-radius: 999px;
+    background: rgba(255,255,255,0.05); color: #cbd5e1;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div>
+      <h1>📖 Archivo Histórico · Mundo Ranuk</h1>
+      <div class="sub" id="sub">Reconstruyendo la memoria de la sociedad…</div>
+    </div>
+    <div class="nav-group">
+      <a class="btn primary" href="/">← Volver a Vector 2D</a>
+      <a class="btn" href="/?vista=3d">🧊 3D</a>
+      <a class="btn" href="/stats">📊 Gráficos</a>
+      <button class="btn" id="btn-tg" onclick="enviarBoletin()">📨 Enviar Boletín Telegram</button>
+      <a class="btn celeste" href="/api/history/export.md">⬇ Descargar Archivo .md</a>
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>
+        <span>Resumen Ejecutivo «Hasta Hoy»</span>
+        <span style="display:flex;align-items:center;gap:6px">
+          <span class="badge" id="sint-badge">—</span>
+          <button class="btn" style="padding:3px 9px;font-size:10.5px" id="btn-sint" onclick="narrarGlobal(true)">✨ Actualizar IA</button>
+        </span>
+      </h2>
+      <div class="sintesis" id="sintesis-txt">Preparando síntesis histórica de la civilización…</div>
+      <div id="lider-y-riesgos" style="font-size:12px;color:var(--dim);display:flex;flex-direction:column;gap:5px"></div>
+    </div>
+
+    <div class="card">
+      <h2><span>Qué pasó en el último siglo</span><span class="badge" id="cnt-hitos">0</span></h2>
+      <div id="lista-hitos"></div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <h2>📚 Libro de Siglos y Épocas (<span id="cnt-caps">0</span> capítulos permanentes)</h2>
+    <input class="search" id="filtro-cap" placeholder="Filtrar por siglo, era o palabra clave…" oninput="pintarCapitulos()">
+  </div>
+  <div class="cap-list" id="lista-caps"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+let BOOK = null;
+
+async function cargarLibro() {
+  BOOK = await (await fetch('/api/history/book')).json();
+  const eh = BOOK.estado_hoy || {};
+  const dl = BOOK.deltas_ultimo_siglo || {};
+  const eco = eh.ecologia || {};
+
+  $('sub').textContent = `${BOOK.era} · Año ${BOOK.anio} · Civ ${BOOK.civilizacion}ª · ${BOOK.total_siglos} siglos archivados`;
+
+  const kpi = (k, v, d, ac) => `<div class="kpi" style="--ac:${ac}"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div><div class="d">${esc(d)}</div></div>`;
+  $('kpis').innerHTML =
+    kpi('Habitantes', `${eh.poblacion}/${eh.techo_poblacion}`, `Últ. siglo: ${dl.poblacion || '—'} · ${eh.ciudades} ciudades`, '#3dd9a8') +
+    kpi('Tesorería Oro', `${Math.round(eh.oro || 0)}`, `Últ. siglo: ${dl.oro || '—'} · ${eh.obras} obras`, '#e8b856') +
+    kpi('Clima Social', `${eh.felicidad}% / ${eh.devocion}%`, `Ánimo / Fe · Caos ${eh.caos_pct}%`, '#9b7dff') +
+    kpi('Ecosistema', `${eco.praderas} / ${eco.bosques}`, `Praderas / Bosques · 🐾 ${eco.criaturas}`, '#3dd9a8') +
+    kpi('Sociedad Viva', `${eh.linajes} linajes`, `${eh.leyendas_total} leyendas · ${eh.reliquias_total} reliquias`, '#64c8f0') +
+    kpi('Historia Total', `${eh.guerras_total} ⚔️ / ${eh.edades_doradas_total} ✨`, `Últ. siglo: ${dl.guerras_recientes || 0} guerras`, '#f05e68');
+
+  // Líder actual, récord y Oráculo
+  const extras = [];
+  if (eh.lider) extras.push(`👑 <b>Al mando hoy:</b> ${esc(eh.lider.nombre)} (${esc(eh.lider.oficio)}, ${eh.lider.anios} años en el cargo).`);
+  if (eh.record_mandato) extras.push(`🏆 <b>Mandato más largo:</b> ${esc(eh.record_mandato.nombre)} (${eh.record_mandato.anios} años desde el año ${eh.record_mandato.desde}).`);
+  const pred = (BOOK.quantum || {}).predicciones || {};
+  const topPred = Object.entries(pred).sort((a,b) => b[1] - a[1])[0];
+  if (topPred) extras.push(`🔮 <b>Señal del Oráculo Cuántico:</b> escenario más probable <b>${esc(topPred[0])}</b> (${Math.round(topPred[1]*100)}%).`);
+  $('lider-y-riesgos').innerHTML = extras.map(x => `<div>${x}</div>`).join('');
+
+  // Síntesis global
+  if (BOOK.sintesis_global && BOOK.sintesis_global.texto) {
+    $('sintesis-txt').textContent = BOOK.sintesis_global.texto;
+    $('sint-badge').textContent = `Año ${BOOK.sintesis_global.anio} · ${String(BOOK.sintesis_global.proveedor || 'IA').toUpperCase()}`;
+  } else {
+    narrarGlobal(false);
+  }
+
+  // Hitos del último siglo
+  const hitos = BOOK.hitos_ultimo_siglo || [];
+  $('cnt-hitos').textContent = hitos.length;
+  $('lista-hitos').innerHTML = hitos.slice(0, 6).map(h => `
+    <div class="hito-row">
+      <div class="meta">AÑO ${h.anio} · ${esc(String(h.dominio || 'historia').toUpperCase())} · imp ${h.importancia}</div>
+      <div class="tit">${esc(h.titular || h.texto)}</div>
+    </div>
+  `).join('') || '<div style="color:var(--dim);font-size:12px">Sin grandes sobresaltos registrados en el último siglo.</div>';
+
+  pintarCapitulos();
+}
+
+async function narrarGlobal(regenerar) {
+  const btn = $('btn-sint');
+  btn.disabled = true;
+  $('sint-badge').textContent = 'Redactando…';
+  try {
+    const d = await (await fetch('/api/history/narrate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clave: 'global', regenerar }),
+    })).json();
+    if (d.ok && d.texto) {
+      $('sintesis-txt').textContent = d.texto;
+      $('sint-badge').textContent = `⚡ ${String(d.proveedor || 'IA').toUpperCase()}`;
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function narrarCapitulo(btn, clave, regenerar) {
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = '⏳ Redactando capítulo…';
+  try {
+    const d = await (await fetch('/api/history/narrate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clave, regenerar }),
+    })).json();
+    if (d.ok && d.texto) {
+      const cap = (BOOK.capitulos || []).find(c => c.clave === clave);
+      if (cap) { cap.narrativa = d.texto; cap.proveedor = d.proveedor; }
+      const slot = btn.closest('.cap-body')?.querySelector('.cap-nar-slot');
+      if (slot) slot.innerHTML = `<div class="cap-nar">${esc(d.texto)}<div style="font-size:10px;color:var(--dim);margin-top:4px">Archivo · ${esc(d.proveedor || 'IA')}</div></div>`;
+      btn.textContent = '↻ Regenerar relato IA';
+    } else {
+      btn.textContent = orig;
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function pintarCapitulos() {
+  const q = ($('filtro-cap').value || '').trim().toLowerCase();
+  const caps = (BOOK?.capitulos || []).filter(c => {
+    if (!q) return true;
+    const blob = `${c.titulo} ${c.era} ${c.resumen} ${c.narrativa || ''}`.toLowerCase();
+    return blob.includes(q);
+  });
+  $('cnt-caps').textContent = caps.length;
+  $('lista-caps').innerHTML = caps.map((c, idx) => {
+    const d = c.datos || {};
+    const narHtml = c.narrativa
+      ? `<div class="cap-nar">${esc(c.narrativa)}<div style="font-size:10px;color:var(--dim);margin-top:4px">Archivo · ${esc(c.proveedor || 'IA')}</div></div>`
+      : '';
+    const hitosHtml = (d.hitos || []).length
+      ? `<div style="margin-top:8px">${d.hitos.slice(0, 4).map(h => `<div style="font-size:12px;margin-bottom:4px">• <b>Año ${h.anio}:</b> ${esc(h.titular || h.texto)}</div>`).join('')}</div>`
+      : '';
+    const leysHtml = (d.leyendas || []).length
+      ? `<div style="margin-top:6px;font-size:12px;color:var(--oro)">⭐ Leyendas: ${d.leyendas.map(l => `${esc(l.nombre)} ${esc(l.titulo)} (${l.anio})`).join(' · ')}</div>`
+      : '';
+    return `<details class="cap" ${idx < 2 ? 'open' : ''}>
+      <summary>
+        <div>
+          <span class="cap-title">${esc(c.titulo)}</span>
+          <span class="cap-era">${esc(c.era)}</span>
+          <div class="cap-resumen">${esc(c.resumen)}</div>
+        </div>
+        <span class="badge">${c.cerrado ? 'Archivado' : 'En curso'}</span>
+      </summary>
+      <div class="cap-body">
+        <div class="chips">
+          <span class="chip">👥 ${d.pob_ini ?? 0}→${d.pob_fin ?? 0}</span>
+          <span class="chip">🪙 ${Math.round(d.oro_ini || 0)}→${Math.round(d.oro_fin || 0)}</span>
+          <span class="chip">😊 ${d.fel_med ?? 0}%</span>
+          <span class="chip">⚔️ ${d.guerras ?? 0} guerras</span>
+          <span class="chip">✨ ${d.doradas ?? 0} doradas</span>
+        </div>
+        <div class="cap-nar-slot">${narHtml}</div>
+        ${leysHtml}
+        ${hitosHtml}
+        <div style="margin-top:10px">
+          <button class="btn" style="padding:4px 11px;font-size:11px" onclick="narrarCapitulo(this, '${esc(c.clave)}', ${c.narrativa ? 'true' : 'false'})">${c.narrativa ? '↻ Regenerar relato IA' : '✍️ Narrar este siglo con IA'}</button>
+        </div>
+      </div>
+    </details>`;
+  }).join('') || '<div class="card" style="color:var(--dim)">No hay capítulos que coincidan con el filtro.</div>';
+}
+
+async function enviarBoletin() {
+  const b = $('btn-tg');
+  b.disabled = true;
+  b.textContent = '⏳ Enviando…';
+  try {
+    const r = await (await fetch('/api/telegram/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tipo: 'boletin' }),
+    })).json();
+    b.textContent = r.ok ? '✅ Boletín enviado' : '⚠️ Error Telegram';
+    setTimeout(() => { b.textContent = '📨 Enviar Boletín Telegram'; }, 3000);
+  } finally {
+    b.disabled = false;
+  }
+}
+
+cargarLibro().catch(e => { $('sub').textContent = 'Error cargando archivo: ' + e; });
+</script>
+</body>
+</html>

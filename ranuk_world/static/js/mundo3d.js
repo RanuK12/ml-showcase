@@ -83,7 +83,7 @@ let ultimoSnapRecibido = 0;
 
 // Grupos de la escena
 let meshesTerreno = {};
-let meshAgua = null, aguaCount = 0;
+let meshAgua = null, meshOceanoInf = null, aguaCount = 0;
 let meshArboles = null, meshMontanasPicos = null;
 let meshCaminos = null, meshCalles = null, meshPlazas = null;
 let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup;
@@ -209,7 +209,7 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   // 1. Escena
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x7ec8f0);  // warm cartoon day sky
-  scene.fog = new THREE.FogExp2(0xa8d8f0, 0.006);
+  scene.fog = new THREE.FogExp2(0x8ec8ea, 0.0082);
 
   // 2. Cámara de Perspectiva Orbital
   const aspect = rect.width / rect.height || 1.6;
@@ -703,17 +703,34 @@ function buildRivers3D() {
     if (ch.material) ch.material.dispose();
   }
   if (!rios3D || !rios3D.length || !mapa) return;
-  const matRio = new THREE.MeshBasicMaterial({ color: 0x3ec8f5, transparent: true, opacity: 0.78 });
+  const matRio = new THREE.MeshBasicMaterial({ color: 0x4ad4ff, transparent: true, opacity: 0.84 });
   for (const rio of rios3D) {
     if (!rio || rio.length < 2) continue;
-    const pts = rio.map(([rx, ry]) => {
+    // Filtrar rulos muy cerrados / zig-zags bruscos
+    const limpios = [rio[0]];
+    for (let i = 1; i < rio.length; i++) {
+      const prev = limpios[limpios.length - 1];
+      if (Math.hypot(rio[i][0] - prev[0], rio[i][1] - prev[1]) >= 0.9) limpios.push(rio[i]);
+    }
+    if (limpios.length < 2) continue;
+    const pts = limpios.map(([rx, ry]) => {
       const ix = Math.max(0, Math.min(ancho - 1, Math.round(rx)));
       const iy = Math.max(0, Math.min(alto - 1, Math.round(ry)));
       const t = mapa[iy]?.[ix] ?? PASTO;
-      return new THREE.Vector3(rx, (ALTURA_SUELO[t] || 0.4) + 0.06, ry);
+      return new THREE.Vector3(rx, (ALTURA_SUELO[t] || 0.4) + 0.055, ry);
     });
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const tube = new THREE.TubeGeometry(curve, Math.max(12, pts.length * 3), 0.14, 5, false);
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.4);
+    const segs = Math.max(20, pts.length * 4);
+    // Re-proyectar puntos muestreados contra la altura real del terreno para que el río no flote
+    const sampled = curve.getPoints(segs).map(p => {
+      const ix = Math.max(0, Math.min(ancho - 1, Math.round(p.x)));
+      const iy = Math.max(0, Math.min(alto - 1, Math.round(p.z)));
+      const t = mapa[iy]?.[ix] ?? PASTO;
+      p.y = (ALTURA_SUELO[t] || 0.4) + 0.05;
+      return p;
+    });
+    const smooth = new THREE.CatmullRomCurve3(sampled);
+    const tube = new THREE.TubeGeometry(smooth, segs, 0.13, 5, false);
     riosGroup.add(new THREE.Mesh(tube, matRio));
   }
 }
@@ -725,20 +742,51 @@ function actualizarHacesEventos3D() {
     if (ch.geometry) ch.geometry.dispose();
     if (ch.material) ch.material.dispose();
   }
+  // 1) Haces verticales suaves para arcos narrativos activos
   for (const arc of (snap.arcos || []).slice(0, 6)) {
     const col = new THREE.Color(arc.color || '#9b7dff');
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.45, 7.5, 10, 1, true),
-      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.24, side: THREE.DoubleSide })
+      new THREE.CylinderGeometry(0.06, 0.42, 6.2, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
     );
-    beam.position.set(arc.x, 4.1, arc.y);
+    beam.position.set(arc.x, 3.5, arc.y);
     eventos3DGroup.add(beam);
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.6, 0.88, 20),
-      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.58, side: THREE.DoubleSide })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(arc.x, 0.55, arc.y);
+    eventos3DGroup.add(ring);
+  }
+  // 2) Arcos parabólicos 3D para vectores de comercio, migración, alianza y guerra
+  const vecs = (snap.vectores || []).filter(v => v.x1 !== v.x2 || v.y1 !== v.y2).slice(-10);
+  for (const v of vecs) {
+    const dist = Math.hypot(v.x2 - v.x1, v.y2 - v.y1);
+    if (dist < 2.0) continue;
+    const hArc = Math.min(7.5, 1.4 + dist * 0.18);
+    const p0 = new THREE.Vector3(v.x1, 0.7, v.y1);
+    const pm = new THREE.Vector3((v.x1 + v.x2) / 2, hArc, (v.y1 + v.y2) / 2);
+    const p1 = new THREE.Vector3(v.x2, 0.7, v.y2);
+    const curve = new THREE.QuadraticBezierCurve3(p0, pm, p1);
+    const tube = new THREE.TubeGeometry(curve, 18, v.tipo === 'guerra' ? 0.08 : 0.055, 5, false);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(v.color || '#e8b856'),
+      transparent: true,
+      opacity: v.tipo === 'guerra' ? 0.72 : 0.52,
+    });
+    eventos3DGroup.add(new THREE.Mesh(tube, mat));
+  }
+  // 3) Halos luminosos 3D sobre Gobernante actual y Leyendas vivas
+  for (const a of (snap.agentes || [])) {
+    if (!a.j && !a.l) continue;
+    const col = a.j ? 0xffd75e : 0xb993ff;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.62, 18),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(a.x, 0.58, a.y);
     eventos3DGroup.add(ring);
   }
 }
@@ -755,6 +803,7 @@ function buildTerrain() {
   }
   meshesTerreno = {};
   if (meshAgua) { scene.remove(meshAgua); meshAgua.dispose(); meshAgua = null; }
+  if (meshOceanoInf) { scene.remove(meshOceanoInf); meshOceanoInf.geometry.dispose(); meshOceanoInf.material.dispose(); meshOceanoInf = null; }
   if (meshArboles) { scene.remove(meshArboles); meshArboles.dispose(); meshArboles = null; }
   if (meshMontanasPicos) { scene.remove(meshMontanasPicos); meshMontanasPicos.dispose(); meshMontanasPicos = null; }
   if (meshCaminos) { scene.remove(meshCaminos); meshCaminos.dispose(); meshCaminos = null; }
@@ -819,44 +868,66 @@ function buildTerrain() {
     meshAgua.instanceMatrix.needsUpdate = true;
     scene.add(meshAgua);
   }
+  // Plano oceánico extendido para fundir el continente en el horizonte con niebla
+  const geoMarInf = new THREE.PlaneGeometry(520, 520);
+  const matMarInf = new THREE.MeshLambertMaterial({ color: 0x165e88 });
+  meshOceanoInf = new THREE.Mesh(geoMarInf, matMarInf);
+  meshOceanoInf.rotation.x = -Math.PI / 2;
+  meshOceanoInf.position.set(ancho / 2, 0.20, alto / 2);
+  scene.add(meshOceanoInf);
 
   if (totalBosques > 0) {
-    const matCopa = new THREE.MeshLambertMaterial({ color: 0x225c30 });
-    meshArboles = new THREE.InstancedMesh(geoBox, matCopa, totalBosques);
+    const geoCopa = new THREE.ConeGeometry(0.46, 1.0, 6);
+    const matCopa = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    meshArboles = new THREE.InstancedMesh(geoCopa, matCopa, totalBosques);
     let idx = 0;
+    const tonosBosque = [0x359648, 0x46b258, 0x2b7e3e, 0x62b048];
     for (let y = 0; y < alto; y++) {
       for (let x = 0; x < ancho; x++) {
         if (mapa[y][x] !== BOSQUE) continue;
         const r = hash(x, y, 9);
-        const altCopa = 0.58 + r * 0.38;
-        dummy.position.set(x, ALTURA_SUELO[BOSQUE] + altCopa / 2, y);
-        dummy.scale.set(0.74 + r * 0.18, altCopa, 0.74 + r * 0.18);
+        const r2 = hash(x, y, 17);
+        const altCopa = 0.72 + r * 0.52;
+        dummy.position.set(x + (r2 - 0.5) * 0.16, ALTURA_SUELO[BOSQUE] + altCopa / 2, y + (r - 0.5) * 0.16);
+        dummy.rotation.set(0, r * Math.PI * 2, 0);
+        dummy.scale.set(0.82 + r * 0.26, altCopa, 0.82 + r * 0.26);
         dummy.updateMatrix();
         meshArboles.setMatrixAt(idx, dummy.matrix);
-        meshArboles.setColorAt(idx, new THREE.Color(r < 0.45 ? 0x2a7a38 : (r < 0.8 ? 0x38a048 : 0x4cbc58)));
+        meshArboles.setColorAt(idx, new THREE.Color(tonosBosque[Math.floor(r2 * tonosBosque.length) % tonosBosque.length]));
         idx++;
       }
     }
+    dummy.rotation.set(0, 0, 0);
     meshArboles.instanceMatrix.needsUpdate = true;
     meshArboles.instanceColor.needsUpdate = true;
     scene.add(meshArboles);
   }
 
   if (totalMontanas > 0) {
-    const matNieve = new THREE.MeshLambertMaterial({ color: 0xf0f5ff });
-    meshMontanasPicos = new THREE.InstancedMesh(geoBox, matNieve, totalMontanas);
+    const geoPico = new THREE.ConeGeometry(0.68, 1.0, 5);
+    const matPico = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    meshMontanasPicos = new THREE.InstancedMesh(geoPico, matPico, totalMontanas);
     let idx = 0;
     for (let y = 0; y < alto; y++) {
       for (let x = 0; x < ancho; x++) {
         if (mapa[y][x] !== MONTANA) continue;
-        dummy.position.set(x, ALTURA_SUELO[MONTANA] + 0.38, y);
-        dummy.scale.set(0.64, 0.76, 0.64);
+        const r = hash(x, y, 23);
+        const r2 = hash(x, y, 31);
+        const altPico = 0.85 + r * 1.35;
+        dummy.position.set(x + (r2 - 0.5) * 0.12, ALTURA_SUELO[MONTANA] + altPico * 0.45, y + (r - 0.5) * 0.12);
+        dummy.rotation.set(0, r2 * Math.PI * 2, 0);
+        dummy.scale.set(0.85 + r * 0.35, altPico, 0.85 + r * 0.35);
         dummy.updateMatrix();
         meshMontanasPicos.setMatrixAt(idx, dummy.matrix);
+        // Cumbres más altas con nieve, laderas más bajas en roca pizarra
+        const colPico = altPico > 1.75 ? 0xe4edf7 : (altPico > 1.3 ? 0x9aa6b8 : 0x6e7888);
+        meshMontanasPicos.setColorAt(idx, new THREE.Color(colPico));
         idx++;
       }
     }
+    dummy.rotation.set(0, 0, 0);
     meshMontanasPicos.instanceMatrix.needsUpdate = true;
+    meshMontanasPicos.instanceColor.needsUpdate = true;
     scene.add(meshMontanasPicos);
   }
 
@@ -2448,7 +2519,9 @@ function animate(time) {
       etiquetasCiudadesEl.style.display = 'none';
     } else {
       etiquetasCiudadesEl.style.display = 'block';
-      const ciudades = snap.lugares.filter(l => l.ciudad && !l.caida);
+      const ciudades = snap.lugares
+        .filter(l => l.ciudad && !l.caida)
+        .sort((a, b) => (b.obras || 0) - (a.obras || 0));
       const rect = renderer.domElement.getBoundingClientRect();
 
       while (etiquetasCiudadesEl.children.length < ciudades.length) {
@@ -2460,27 +2533,51 @@ function animate(time) {
         etiquetasCiudadesEl.removeChild(etiquetasCiudadesEl.lastChild);
       }
 
+      // Anti-colisión 2D en pantalla y tamaño compacto en ángulo bajo
+      const colocadas = [];
+      const choca = (b) => colocadas.some(o => !(b.x + b.w < o.x - 4 || b.x > o.x + o.w + 4 || b.y + b.h < o.y - 4 || b.y > o.y + o.h + 4));
+
       for (let i = 0; i < ciudades.length; i++) {
         const l = ciudades[i];
         const el = etiquetasCiudadesEl.children[i];
-        const sueloH = ALTURA_SUELO[mapa?.[l.y]?.[l.x] ?? PASTO] + 2.3;
+        const sueloH = ALTURA_SUELO[mapa?.[l.y]?.[l.x] ?? PASTO] + 2.2;
         projVector.set(l.x, sueloH, l.y);
         projVector.project(camera);
 
+        if (projVector.z <= 0 || projVector.z >= 1) {
+          el.style.display = 'none';
+          continue;
+        }
         const sx = ((projVector.x + 1) / 2) * rect.width;
         const sy = ((-projVector.y + 1) / 2) * rect.height;
+        if (sx < 36 || sx > rect.width - 36 || sy < 52 || sy > rect.height - 62) {
+          el.style.display = 'none';
+          continue;
+        }
+
+        const bw = 112, bh = 32;
+        let box = { x: sx - bw / 2, y: sy - bh / 2, w: bw, h: bh };
+        if (choca(box)) {
+          box.y -= 34;
+          if (choca(box) || box.y < 52) {
+            el.style.display = 'none';
+            continue;
+          }
+        }
+        colocadas.push(box);
 
         const obras = l.obras || 0;
         const colHeralHex = '#' + colorHeraldico(l.nombre).toString(16).padStart(6, '0');
         const esMetropoli = obras > 35;
-        const rango = esMetropoli ? '👑 METRÓPOLI' : obras > 15 ? '🏰 CIUDAD' : '🏡 VILLA';
 
         el.className = 'etiqueta-ciudad ' + (esMetropoli ? 'metropoli' : (obras > 15 ? 'ciudad' : 'villa'));
         el.style.borderColor = colHeralHex;
-        el.innerHTML = '<div class="nombre-ciu" style="color:' + (esMetropoli ? '#e8b64c' : '#d7dde8') + '">' + (esMetropoli ? '👑 ' : '') + l.nombre + '</div><div class="sub-ciu">' + rango + ' · ' + obras + ' OBRAS</div>';
-        el.style.left = sx + 'px';
-        el.style.top = sy + 'px';
-        el.style.display = (projVector.z > 0 && projVector.z < 1) ? 'block' : 'none';
+        el.style.padding = '3px 8px';
+        el.style.transform = 'translate(-50%, -50%) scale(0.88)';
+        el.innerHTML = '<div class="nombre-ciu" style="font-size:11px;color:' + (esMetropoli ? '#e8b64c' : '#d7dde8') + '">' + (esMetropoli ? '👑 ' : '') + l.nombre + '</div><div class="sub-ciu" style="font-size:9px">' + obras + ' obras</div>';
+        el.style.left = (box.x + bw / 2) + 'px';
+        el.style.top = (box.y + bh / 2) + 'px';
+        el.style.display = 'block';
       }
     }
   }

@@ -729,3 +729,56 @@ class AIBrain:
         if len(bio) < 40 or _tiene_caracteres_ajenos(bio):
             return "", ""
         return bio, prov
+
+    # ---------- 6. Crónica de Capítulo Histórico y Síntesis "Hasta Hoy" ----------
+
+    def narrar_capitulo_historia(self, cap: dict[str, Any], *, manual: bool = True) -> tuple[str, str]:
+        """Redacta un párrafo histórico claro y preciso para un siglo/época de la sociedad."""
+        system = (
+            f"Sos el historiador jefe del Archivo de Mundo Ranuk ({cfg.SOBERANA} y {cfg.DIOS}). "
+            "Recibís datos reales de un siglo o época y redactás una síntesis clara de 3 a 4 frases "
+            "en español impecable (con tildes correctas): qué cambió en la sociedad, qué hitos la "
+            "marcaron y cómo terminó ese período. Sin listas ni markdown. "
+            "Devolvé SOLO JSON: {\"relato\": \"...\"}."
+        )
+        datos = cap.get("datos") or {}
+        hitos = [h.get("titular") or h.get("texto", "") for h in (datos.get("hitos") or [])[:5]]
+        leys = [f"{l.get('nombre','')} {l.get('titulo','')} (año {l.get('anio',0)})" for l in (datos.get("leyendas") or [])[:4]]
+        prompt = (
+            f"Período: {cap.get('titulo', '')} (Años {cap.get('anio_ini', 0)}–{cap.get('anio_fin', 0)})\n"
+            f"Era: {cap.get('era', '')}\n"
+            f"Resumen numérico: {cap.get('resumen', '')}\n"
+            + (f"Leyendas: {', '.join(leys)}\n" if leys else "")
+            + (f"Hitos destacados:\n- " + "\n- ".join(hitos) + "\n" if hitos else "")
+            + "\nRedactá la síntesis histórica en 3-4 frases. Solo JSON."
+        )
+        txt, prov = self.completar(system, prompt, json_mode=True, max_tokens=280, manual=manual)
+        if not txt:
+            return "", ""
+        item = _extraer_json(txt)
+        rel = " ".join(str((item or {}).get("relato") or "").split()).strip()
+        if len(rel) < 45 or _tiene_caracteres_ajenos(rel):
+            return "", ""
+        return rel, prov
+
+    def resumen_global_historia(self, contexto: str, *, manual: bool = True) -> tuple[str, str]:
+        """Redacta el resumen ejecutivo «Hasta el Año Actual» de toda la civilización (4-5 frases)."""
+        system = (
+            f"Sos el cronista oficial de Mundo Ranuk ({cfg.SOBERANA} y {cfg.DIOS}). "
+            "Le contás a Emilio de manera simple, certera y sin relleno qué pasó en toda la historia "
+            "de esta sociedad desde el Año 0 hasta hoy: cómo evolucionó, qué transformaciones recientes "
+            "importan de verdad y cuál es la situación actual. 4 a 5 frases en español impecable, "
+            "sin listas ni encabezados. Devolvé SOLO JSON: {\"resumen\": \"...\"}."
+        )
+        txt, prov = self.completar(
+            system,
+            contexto + "\n\nRedactá el resumen ejecutivo hasta el año actual. Solo JSON.",
+            json_mode=True, max_tokens=340, manual=manual,
+        )
+        if not txt:
+            return "", ""
+        item = _extraer_json(txt)
+        res = " ".join(str((item or {}).get("resumen") or "").split()).strip()
+        if len(res) < 55 or _tiene_caracteres_ajenos(res):
+            return "", ""
+        return res, prov

@@ -51,6 +51,21 @@ CREATE TABLE IF NOT EXISTS biografias (
     anio      INTEGER NOT NULL DEFAULT 0,
     creado    REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS historia_capitulos (
+    clave      TEXT PRIMARY KEY,
+    siglo      INTEGER NOT NULL,
+    anio_ini   INTEGER NOT NULL,
+    anio_fin   INTEGER NOT NULL,
+    era        TEXT NOT NULL,
+    titulo     TEXT NOT NULL,
+    resumen    TEXT NOT NULL,
+    narrativa  TEXT NOT NULL DEFAULT '',
+    proveedor  TEXT NOT NULL DEFAULT 'archivo',
+    datos_json TEXT NOT NULL DEFAULT '{}',
+    cerrado    INTEGER NOT NULL DEFAULT 0,
+    creado     REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hist_cap_anio ON historia_capitulos(anio_ini ASC);
 """
 
 
@@ -274,12 +289,81 @@ class Store:
             ).fetchall()
         return {r["clave"]: dict(r) for r in rows}
 
+    # ---------- Archivo Permanente de Capítulos Históricos ----------
+
+    def noticias_rango(
+        self, anio_ini: int, anio_fin: int, min_importancia: int = 60, limite: int = 8
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._con.execute(
+                "SELECT id, tick, anio, era, tipo, texto, titular, importancia, dominio, logica "
+                "FROM cronica WHERE anio >= ? AND anio <= ? AND importancia >= ? "
+                "AND tipo NOT IN ('nacimiento', 'muerte', 'obra', 'comercio', 'leccion') "
+                "ORDER BY importancia DESC, id DESC LIMIT ?",
+                (int(anio_ini), int(anio_fin), int(min_importancia), int(limite)),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def guardar_capitulo(
+        self,
+        clave: str,
+        siglo: int,
+        anio_ini: int,
+        anio_fin: int,
+        era: str,
+        titulo: str,
+        resumen: str,
+        datos_json: str,
+        cerrado: bool = True,
+        narrativa: str | None = None,
+        proveedor: str | None = None,
+    ) -> None:
+        with self._lock:
+            prev = self._con.execute(
+                "SELECT narrativa, proveedor FROM historia_capitulos WHERE clave = ?",
+                (clave,),
+            ).fetchone()
+            nar = narrativa if narrativa is not None else (prev["narrativa"] if prev else "")
+            prov = proveedor if proveedor is not None else (prev["proveedor"] if prev else "archivo")
+            self._con.execute(
+                "INSERT INTO historia_capitulos "
+                "(clave, siglo, anio_ini, anio_fin, era, titulo, resumen, narrativa, proveedor, datos_json, cerrado, creado) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(clave) DO UPDATE SET "
+                "anio_fin=excluded.anio_fin, era=excluded.era, titulo=excluded.titulo, "
+                "resumen=excluded.resumen, narrativa=excluded.narrativa, proveedor=excluded.proveedor, "
+                "datos_json=excluded.datos_json, cerrado=excluded.cerrado, creado=excluded.creado",
+                (
+                    clave, int(siglo), int(anio_ini), int(anio_fin), era, titulo,
+                    resumen, nar, prov, datos_json, 1 if cerrado else 0, time.time(),
+                ),
+            )
+            self._con.commit()
+
+    def listar_capitulos(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._con.execute(
+                "SELECT clave, siglo, anio_ini, anio_fin, era, titulo, resumen, narrativa, proveedor, datos_json, cerrado, creado "
+                "FROM historia_capitulos ORDER BY anio_ini ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def leer_capitulo(self, clave: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._con.execute(
+                "SELECT clave, siglo, anio_ini, anio_fin, era, titulo, resumen, narrativa, proveedor, datos_json, cerrado, creado "
+                "FROM historia_capitulos WHERE clave = ?",
+                (clave,),
+            ).fetchone()
+        return dict(row) if row else None
+
     def limpiar_estado_y_cronica(self) -> None:
         with self._lock:
             self._con.execute("DELETE FROM estado")
             self._con.execute("DELETE FROM cronica")
             self._con.execute("DELETE FROM aprendizaje")
             self._con.execute("DELETE FROM biografias")
+            self._con.execute("DELETE FROM historia_capitulos")
             self._con.commit()
 
     def cerrar(self) -> None:

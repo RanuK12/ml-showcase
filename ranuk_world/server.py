@@ -16,7 +16,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from . import aprendizaje, chronicle, config as cfg, demiurge, stats
+from . import aprendizaje, chronicle, config as cfg, demiurge, history_book, stats
 from .ai_brain import AIBrain
 from .events import DOMINIOS, combinaciones_teoricas
 from .quantum_sim import oracle as quantum_oracle
@@ -71,6 +71,11 @@ class Simulacion:
         self._arcos_enriquecidos: set[str] = set()
         self._previo_hacedor = None
         self._era_previa = self.mundo.era
+        self._siglo_previo = self.mundo.anio // 100
+        try:
+            history_book.sincronizar_capitulos(self.mundo, self.store, self.historia)
+        except Exception as e_hb:
+            print(f"[history_book] Sync inicial omitido: {e_hb}", flush=True)
         self.hilos: list[threading.Thread] = []
 
     # ---- SSE ----
@@ -265,6 +270,22 @@ class Simulacion:
 
                 if self.mundo.tick % cfg.DAYS_PER_YEAR == 0:
                     self.historia.registrar(snap)
+                    siglo_actual = self.mundo.anio // 100
+                    if siglo_actual > self._siglo_previo:
+                        self._siglo_previo = siglo_actual
+                        try:
+                            res_h = history_book.construir_resumen_hasta_hoy(
+                                self.mundo, self.store, self.historia, quantum_oracle.causalidad()
+                            )
+                            if self.telegram.enabled:
+                                msg_b = history_book.formatear_boletin_telegram_html(res_h)
+                                self.telegram.enviar_manual(
+                                    f"Boletín de Siglo · Año {self.mundo.anio}",
+                                    msg_b, categoria="historia",
+                                    tick=self.mundo.tick, anio=self.mundo.anio, importancia=92,
+                                )
+                        except Exception as e_sig:
+                            print(f"[history_book] Cierre de siglo warn: {e_sig}", flush=True)
                 if self.mundo.tick % cfg.AUTOSAVE_CADA == 0:
                     try:
                         self.store.guardar_mundo(self.mundo)
@@ -749,15 +770,59 @@ class Handler(BaseHTTPRequestHandler):
             self._json(est)
             return
 
+        if ruta == "/api/history/narrate":
+            clave = str(body.get("clave") or "global").strip()
+            regenerar = bool(body.get("regenerar"))
+            if clave == "global":
+                prev = SIM.store.leer_ajuste("historia_sintesis_global", None)
+                if not regenerar and isinstance(prev, dict) and prev.get("texto") and abs(SIM.mundo.anio - int(prev.get("anio", 0))) < 50:
+                    self._json({"ok": True, "clave": "global", "texto": prev["texto"], "proveedor": prev.get("proveedor", "archivo"), "cacheado": True})
+                    return
+                res_h = history_book.construir_resumen_hasta_hoy(SIM.mundo, SIM.store, SIM.historia, quantum_oracle.causalidad())
+                ctx = history_book.contexto_sintesis_global(res_h)
+                txt, prov = SIM.ai.resumen_global_historia(ctx, manual=True)
+                if not txt:
+                    txt = chronicle.resumen_ejecutivo(SIM.snapshot())
+                    prov = "archivo"
+                SIM.store.guardar_ajuste("historia_sintesis_global", {"texto": txt, "proveedor": prov, "anio": SIM.mundo.anio})
+                self._json({"ok": True, "clave": "global", "texto": txt, "proveedor": prov, "cacheado": False})
+                return
+            cap = SIM.store.leer_capitulo(clave)
+            if not cap:
+                history_book.sincronizar_capitulos(SIM.mundo, SIM.store, SIM.historia)
+                cap = SIM.store.leer_capitulo(clave)
+            if not cap:
+                self._json({"error": "capítulo no encontrado"}, 404)
+                return
+            if not regenerar and cap.get("narrativa"):
+                self._json({"ok": True, "clave": clave, "texto": cap["narrativa"], "proveedor": cap.get("proveedor", "archivo"), "cacheado": True})
+                return
+            cap_obj = dict(cap)
+            try:
+                cap_obj["datos"] = json.loads(cap.get("datos_json") or "{}")
+            except Exception:
+                cap_obj["datos"] = {}
+            rel, prov = SIM.ai.narrar_capitulo_historia(cap_obj, manual=True)
+            if not rel:
+                rel = history_book.narrativa_procedural_capitulo(cap_obj)
+                prov = "archivo"
+            SIM.store.guardar_capitulo(
+                clave=cap["clave"], siglo=cap["siglo"], anio_ini=cap["anio_ini"], anio_fin=cap["anio_fin"],
+                era=cap["era"], titulo=cap["titulo"], resumen=cap["resumen"], datos_json=cap["datos_json"],
+                cerrado=bool(cap["cerrado"]), narrativa=rel, proveedor=prov,
+            )
+            self._json({"ok": True, "clave": clave, "texto": rel, "proveedor": prov, "cacheado": False})
+            return
+
         if ruta == "/api/telegram/send":
             tipo = str(body.get("tipo") or "parte")
             snap = SIM.snapshot()
-            if tipo == "parte":
-                eventos = SIM.store.noticias(80, min_importancia=60)
-                txt = chronicle.parte_del_dia(snap, eventos, "resumen")
+            if tipo in ("parte", "boletin"):
+                res_h = history_book.construir_resumen_hasta_hoy(SIM.mundo, SIM.store, SIM.historia, quantum_oracle.causalidad())
+                txt = history_book.formatear_boletin_telegram_html(res_h)
                 res = SIM.telegram.enviar_manual(
-                    f"Parte de Mundo Ranuk · Año {snap['anio']}", txt,
-                    categoria="historia", tick=snap["tick"], anio=snap["anio"], importancia=90,
+                    f"Boletín de Mundo Ranuk · Año {snap['anio']}", txt,
+                    categoria="historia", tick=snap["tick"], anio=snap["anio"], importancia=92,
                 )
             elif tipo == "test":
                 txt = (
@@ -798,6 +863,33 @@ class Handler(BaseHTTPRequestHandler):
                 self._responder(200, contenido, "text/html; charset=utf-8")
             except OSError:
                 self._responder(500, b"falta static/index.html", "text/plain")
+            return
+
+        if ruta in ("/historia", "/historia.html"):
+            try:
+                with open(os.path.join(STATIC, "historia.html"), "rb") as f:
+                    contenido = f.read()
+                self._responder(200, contenido, "text/html; charset=utf-8")
+            except OSError:
+                self._responder(500, b"falta static/historia.html", "text/plain")
+            return
+
+        if ruta == "/api/history/book":
+            q = quantum_oracle.causalidad()
+            q["predicciones"] = quantum_oracle.predicciones()
+            self._json(history_book.construir_resumen_hasta_hoy(SIM.mundo, SIM.store, SIM.historia, q))
+            return
+
+        if ruta == "/api/history/export.md":
+            res_h = history_book.construir_resumen_hasta_hoy(SIM.mundo, SIM.store, SIM.historia, quantum_oracle.causalidad())
+            md = history_book.exportar_markdown(res_h).encode("utf-8")
+            fname = f"Archivo_Historia_Mundo_Ranuk_Anio_{res_h['anio']}.md"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/markdown; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Content-Length", str(len(md)))
+            self.end_headers()
+            self.wfile.write(md)
             return
 
         if ruta == "/healthz":
