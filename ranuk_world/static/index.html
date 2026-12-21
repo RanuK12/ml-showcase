@@ -716,8 +716,8 @@
 </aside>
 
 <script type="module">
-import { MotorVectorial } from '/js/mundo_vector.js?v=48';
-import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=48';
+import { MotorVectorial } from '/js/mundo_vector.js?v=49';
+import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=49';
 
 const $ = (id) => document.getElementById(id);
 let ultimoSnap = null;
@@ -937,7 +937,7 @@ window.cambiarVista = async (vista) => {
     try {
       if (!mod3D) {
         mostrarToast('Cargando escena 3D interactiva...');
-        mod3D = await import('/js/mundo3d.js?v=48');
+        mod3D = await import('/js/mundo3d.js?v=49');
         mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
           externo: true,
           x: cx,

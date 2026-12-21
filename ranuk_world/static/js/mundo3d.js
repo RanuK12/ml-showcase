@@ -84,9 +84,16 @@ let ultimoSnapRecibido = 0;
 // Grupos de la escena
 let meshesTerreno = {};
 let meshAgua = null, meshOceanoInf = null, aguaCount = 0;
-let meshArboles = null, meshMontanasPicos = null;
+let meshArboles = null, meshArbolesTop = null, meshTroncos = null;
+let meshMontanasPicos = null, meshMontanasBase = null, meshMontanasNieve = null;
 let meshCaminos = null, meshCalles = null, meshPlazas = null;
-let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup;
+let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup, ambienteVivoGroup, objetosAleatoriosGroup;
+const cambiosAnimados3D = new Set();
+const nubes3D = [];
+const bandadas3D = [];
+const barcosMar3D = [];
+const objetosAleatorios3D = [];
+let ultimoTickObjetos3D = -999;
 const particulasCoC = [];
 const geoPartPolvo = new THREE.SphereGeometry(0.06, 5, 4);
 const geoPartMoneda = new THREE.CylinderGeometry(0.08, 0.08, 0.025, 8);
@@ -232,6 +239,8 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   renderer.setSize(rect.width, rect.height);
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.shadowMap.enabled = false;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
 
   if (!modoExterno3D) {
     const lienzoViejo = document.getElementById('lienzo');
@@ -278,9 +287,12 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   riosGroup = new THREE.Group();
   eventos3DGroup = new THREE.Group();
   particulasCoCGroup = new THREE.Group();
-  scene.add(edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup);
+  ambienteVivoGroup = new THREE.Group();
+  objetosAleatoriosGroup = new THREE.Group();
+  scene.add(edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup, ambienteVivoGroup, objetosAleatoriosGroup);
 
   crearAstros();
+  crearAmbienteVivo3D();
 
   // 6. Listeners
   const canvas = renderer.domElement;
@@ -826,6 +838,31 @@ function actualizarHacesEventos3D() {
     grpV.add(nucleo, aro1, aro2, haz);
     eventos3DGroup.add(grpV);
   }
+  // 5) Fenómenos globales activos: anillos atmosféricos celestes sobre el continente
+  for (let i = 0; i < (snap.fenomenos || []).slice(0, 3).length; i++) {
+    const f = snap.fenomenos[i];
+    const colF = new THREE.Color(f.color || (i % 2 === 0 ? '#a87bff' : '#5ce1ff'));
+    const haloF = new THREE.Mesh(
+      new THREE.TorusGeometry(6.5 + i * 3.2, 0.08, 6, 36),
+      new THREE.MeshBasicMaterial({ color: colF, transparent: true, opacity: 0.36 })
+    );
+    haloF.rotation.x = Math.PI / 2;
+    haloF.position.set((ancho || 64) * 0.5, 7.8 + i * 1.1, (alto || 40) * 0.5);
+    haloF.userData.esFenomeno = true;
+    eventos3DGroup.add(haloF);
+  }
+  // 6) Cambios recientes (upgrades, obras nuevas, reverdecer, criaturas): chispas/monedas en vivo
+  for (const ch of (snap.cambios || []).slice(-6)) {
+    const keyC = `${ch.tick}_${ch.tipo}_${(ch.centro || ch.puntos?.[0] || []).join(',')}`;
+    if (cambiosAnimados3D.has(keyC)) continue;
+    cambiosAnimados3D.add(keyC);
+    if (cambiosAnimados3D.size > 200) cambiosAnimados3D.clear();
+    const pt = ch.centro || (Array.isArray(ch.puntos) && ch.puntos[0]);
+    if (!pt || pt.length < 2) continue;
+    const cx = Number(pt[0]), cz = Number(pt[1]);
+    const tipoP = (ch.tipo === 'upgrade' || ch.tipo === 'ciudad') ? 'moneda' : 'chispa';
+    for (let k = 0; k < 5; k++) spawnParticulaCoC(cx + (Math.random() - 0.5) * 0.8, 1.1, cz + (Math.random() - 0.5) * 0.8, tipoP);
+  }
 }
 
 // ============================================================
@@ -842,7 +879,11 @@ function buildTerrain() {
   if (meshAgua) { scene.remove(meshAgua); meshAgua.dispose(); meshAgua = null; }
   if (meshOceanoInf) { scene.remove(meshOceanoInf); meshOceanoInf.geometry.dispose(); meshOceanoInf.material.dispose(); meshOceanoInf = null; }
   if (meshArboles) { scene.remove(meshArboles); meshArboles.dispose(); meshArboles = null; }
+  if (meshArbolesTop) { scene.remove(meshArbolesTop); meshArbolesTop.dispose(); meshArbolesTop = null; }
+  if (meshTroncos) { scene.remove(meshTroncos); meshTroncos.dispose(); meshTroncos = null; }
   if (meshMontanasPicos) { scene.remove(meshMontanasPicos); meshMontanasPicos.dispose(); meshMontanasPicos = null; }
+  if (meshMontanasBase) { scene.remove(meshMontanasBase); meshMontanasBase.dispose(); meshMontanasBase = null; }
+  if (meshMontanasNieve) { scene.remove(meshMontanasNieve); meshMontanasNieve.dispose(); meshMontanasNieve = null; }
   if (meshCaminos) { scene.remove(meshCaminos); meshCaminos.dispose(); meshCaminos = null; }
   if (meshCalles) { scene.remove(meshCalles); meshCalles.dispose(); meshCalles = null; }
   if (meshPlazas) { scene.remove(meshPlazas); meshPlazas.dispose(); meshPlazas = null; }
@@ -914,58 +955,135 @@ function buildTerrain() {
   scene.add(meshOceanoInf);
 
   if (totalBosques > 0) {
-    const geoCopa = new THREE.ConeGeometry(0.46, 1.0, 6);
+    // Bosques estilo CoC: tronco de madera + doble copa frondosa en capas
+    const geoTronco = new THREE.CylinderGeometry(0.08, 0.11, 0.42, 6);
+    const matTronco = new THREE.MeshLambertMaterial({ color: 0x6b4423 });
+    const geoCopa1 = new THREE.ConeGeometry(0.46, 0.72, 7);
+    const geoCopa2 = new THREE.ConeGeometry(0.34, 0.62, 7);
     const matCopa = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    meshArboles = new THREE.InstancedMesh(geoCopa, matCopa, totalBosques);
+    meshTroncos = new THREE.InstancedMesh(geoTronco, matTronco, totalBosques);
+    meshArboles = new THREE.InstancedMesh(geoCopa1, matCopa, totalBosques);
+    meshArbolesTop = new THREE.InstancedMesh(geoCopa2, matCopa, totalBosques);
     let idx = 0;
-    const tonosBosque = [0x359648, 0x46b258, 0x2b7e3e, 0x62b048];
+    const tonosBosque = [0x359e48, 0x48be5a, 0x2b8540, 0x65bc4a, 0x3ea852];
     for (let y = 0; y < alto; y++) {
       for (let x = 0; x < ancho; x++) {
         if (mapa[y][x] !== BOSQUE) continue;
         const r = hash(x, y, 9);
         const r2 = hash(x, y, 17);
-        const altCopa = 0.72 + r * 0.52;
-        dummy.position.set(x + (r2 - 0.5) * 0.16, ALTURA_SUELO[BOSQUE] + altCopa / 2, y + (r - 0.5) * 0.16);
-        dummy.rotation.set(0, r * Math.PI * 2, 0);
-        dummy.scale.set(0.82 + r * 0.26, altCopa, 0.82 + r * 0.26);
+        const ox = x + (r2 - 0.5) * 0.22;
+        const oz = y + (r - 0.5) * 0.22;
+        const sc = 0.84 + r * 0.36;
+        const baseY = ALTURA_SUELO[BOSQUE];
+
+        dummy.position.set(ox, baseY + 0.18 * sc, oz);
+        dummy.rotation.set(0, r * Math.PI, 0);
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        meshTroncos.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(ox, baseY + 0.56 * sc, oz);
+        dummy.rotation.set(0, r2 * Math.PI * 2, 0);
+        dummy.scale.set(sc, sc * 1.05, sc);
         dummy.updateMatrix();
         meshArboles.setMatrixAt(idx, dummy.matrix);
-        meshArboles.setColorAt(idx, new THREE.Color(tonosBosque[Math.floor(r2 * tonosBosque.length) % tonosBosque.length]));
+
+        dummy.position.set(ox, baseY + 0.96 * sc, oz);
+        dummy.rotation.set(0, r * Math.PI * 2, 0);
+        dummy.scale.set(sc * 0.92, sc, sc * 0.92);
+        dummy.updateMatrix();
+        meshArbolesTop.setMatrixAt(idx, dummy.matrix);
+
+        const c1 = new THREE.Color(tonosBosque[Math.floor(r2 * tonosBosque.length) % tonosBosque.length]);
+        const c2 = c1.clone().offsetHSL(0.01, 0.05, 0.08);
+        meshArboles.setColorAt(idx, c1);
+        meshArbolesTop.setColorAt(idx, c2);
         idx++;
       }
     }
     dummy.rotation.set(0, 0, 0);
+    meshTroncos.instanceMatrix.needsUpdate = true;
     meshArboles.instanceMatrix.needsUpdate = true;
     meshArboles.instanceColor.needsUpdate = true;
-    scene.add(meshArboles);
+    meshArbolesTop.instanceMatrix.needsUpdate = true;
+    meshArbolesTop.instanceColor.needsUpdate = true;
+    scene.add(meshTroncos, meshArboles, meshArbolesTop);
   }
 
   if (totalMontanas > 0) {
-    const geoPico = new THREE.ConeGeometry(0.68, 1.0, 5);
-    const matPico = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    meshMontanasPicos = new THREE.InstancedMesh(geoPico, matPico, totalMontanas);
-    let idx = 0;
+    // Cordilleras orgánicas multi-pico: contrafuertes rocosos + pico escarpado + casquete de nieve separado
+    const geoBase = new THREE.DodecahedronGeometry(0.68, 0);
+    const geoPico = new THREE.ConeGeometry(0.84, 1.0, 7);
+    const geoNieve = new THREE.ConeGeometry(0.36, 0.42, 7);
+    const matRoca = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const matNieve = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    meshMontanasBase = new THREE.InstancedMesh(geoBase, matRoca, totalMontanas * 2);
+    meshMontanasPicos = new THREE.InstancedMesh(geoPico, matRoca, totalMontanas);
+    meshMontanasNieve = new THREE.InstancedMesh(geoNieve, matNieve, totalMontanas);
+
+    let idx = 0, bIdx = 0, nIdx = 0;
     for (let y = 0; y < alto; y++) {
       for (let x = 0; x < ancho; x++) {
         if (mapa[y][x] !== MONTANA) continue;
+        // Contar vecinos montaña: las cumbres centrales de la cordillera se elevan mucho más
+        let vecM = 0;
+        for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]) {
+          if (mapa[y + dy]?.[x + dx] === MONTANA) vecM++;
+        }
         const r = hash(x, y, 23);
         const r2 = hash(x, y, 31);
-        const altPico = 0.85 + r * 1.35;
-        dummy.position.set(x + (r2 - 0.5) * 0.12, ALTURA_SUELO[MONTANA] + altPico * 0.45, y + (r - 0.5) * 0.12);
+        const r3 = hash(x, y, 47);
+        const esVolcan = biomas3D?.[y]?.[x] === 'volcan';
+        const altPico = 1.15 + vecM * 0.24 + r * 1.15;
+        const baseY = ALTURA_SUELO[MONTANA] - 0.15;
+        const ox = x + (r2 - 0.5) * 0.24;
+        const oz = y + (r3 - 0.5) * 0.24;
+
+        // 2 contrafuertes rocosos irregulares que funden la cordillera
+        for (let k = 0; k < 2; k++) {
+          const ang = r * Math.PI * 2 + k * 2.7;
+          dummy.position.set(x + Math.cos(ang) * 0.34, baseY + 0.32 + k * 0.18, y + Math.sin(ang) * 0.34);
+          dummy.rotation.set(r2 * 0.4, ang, r3 * 0.4);
+          dummy.scale.set(0.85 + r * 0.45, 0.55 + altPico * 0.28, 0.85 + r2 * 0.45);
+          dummy.updateMatrix();
+          meshMontanasBase.setMatrixAt(bIdx, dummy.matrix);
+          meshMontanasBase.setColorAt(bIdx, new THREE.Color(esVolcan ? 0x453b42 : (k === 0 ? 0x5c6472 : 0x6c7584)));
+          bIdx++;
+        }
+
+        // Pico principal facetado
+        dummy.position.set(ox, baseY + altPico * 0.48, oz);
         dummy.rotation.set(0, r2 * Math.PI * 2, 0);
-        dummy.scale.set(0.85 + r * 0.35, altPico, 0.85 + r * 0.35);
+        dummy.scale.set(0.95 + r * 0.42, altPico, 0.92 + r3 * 0.42);
         dummy.updateMatrix();
         meshMontanasPicos.setMatrixAt(idx, dummy.matrix);
-        // Cumbres más altas con nieve, laderas más bajas en roca pizarra
-        const colPico = altPico > 1.75 ? 0xe4edf7 : (altPico > 1.3 ? 0x9aa6b8 : 0x6e7888);
-        meshMontanasPicos.setColorAt(idx, new THREE.Color(colPico));
+        const colLadera = esVolcan ? 0x50424a : (vecM >= 5 ? 0x707a8a : 0x636c7a);
+        meshMontanasPicos.setColorAt(idx, new THREE.Color(colLadera));
         idx++;
+
+        // Casquete de nieve SOLO en la cima de picos altos (o lava brillante en volcanes)
+        if (altPico > 1.85 || esVolcan) {
+          dummy.position.set(ox, baseY + altPico * 0.84, oz);
+          dummy.rotation.set(0, r2 * Math.PI * 2, 0);
+          dummy.scale.set(0.92 + r * 0.32, altPico * 0.42, 0.90 + r3 * 0.32);
+          dummy.updateMatrix();
+          meshMontanasNieve.setMatrixAt(nIdx, dummy.matrix);
+          meshMontanasNieve.setColorAt(nIdx, new THREE.Color(esVolcan ? 0xff5a20 : 0xf2f7ff));
+          nIdx++;
+        }
       }
     }
     dummy.rotation.set(0, 0, 0);
+    meshMontanasBase.count = bIdx;
+    meshMontanasPicos.count = idx;
+    meshMontanasNieve.count = nIdx;
+    meshMontanasBase.instanceMatrix.needsUpdate = true;
+    meshMontanasBase.instanceColor.needsUpdate = true;
     meshMontanasPicos.instanceMatrix.needsUpdate = true;
     meshMontanasPicos.instanceColor.needsUpdate = true;
-    scene.add(meshMontanasPicos);
+    meshMontanasNieve.instanceMatrix.needsUpdate = true;
+    meshMontanasNieve.instanceColor.needsUpdate = true;
+    scene.add(meshMontanasBase, meshMontanasPicos, meshMontanasNieve);
   }
 
   const caminos = (snap && snap.caminos) || [];
@@ -2058,7 +2176,7 @@ function crearAgenteDetallado(a) {
     grp.add(cesta);
   }
 
-  grp.userData = { tipo: 'agente', data: a };
+  Object.assign(grp.userData, { tipo: 'agente', data: a });
   if (act) {
     const anillo = new THREE.Mesh(
       new THREE.TorusGeometry(0.16, 0.018, 5, 12),
@@ -2131,22 +2249,34 @@ function crearCriaturaDetallada(cr) {
     aleta1.position.set(0, 0.16, 0.10);
     grp.add(cuerpoPez, aleta1);
   } else if (esVolador) {
-    // 2. Criatura Voladora (Fénix, Dragón, Pegaso con alas batientes)
-    const cuerpoV = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.18, 0.44), new THREE.MeshLambertMaterial({ color: col }));
-    cuerpoV.position.set(0, 0.60, 0);
-    const cabezaV = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.28, 4), new THREE.MeshLambertMaterial({ color: col }));
-    cabezaV.position.set(0, 0.65, 0.28);
-    cabezaV.rotation.x = Math.PI / 2;
+    // 2. Criatura Voladora con alas pivotadas en el hombro
+    const cuerpoV = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.44, 6), new THREE.MeshLambertMaterial({ color: col }));
+    cuerpoV.position.set(0, 0.55, 0);
+    cuerpoV.rotation.x = Math.PI / 2;
+    const cabezaV = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), new THREE.MeshLambertMaterial({ color: col }));
+    cabezaV.position.set(0, 0.58, 0.24);
+    const picoV = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.12, 4), new THREE.MeshLambertMaterial({ color: 0xf5b942 }));
+    picoV.position.set(0, 0.57, 0.34);
+    picoV.rotation.x = Math.PI / 2;
 
     const alaMat = new THREE.MeshLambertMaterial({ color: col, side: THREE.DoubleSide });
-    const alaI = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.28), alaMat);
-    alaI.position.set(-0.32, 0.65, 0);
-    const alaD = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.28), alaMat);
-    alaD.position.set(0.32, 0.65, 0);
+    const pivI = new THREE.Group();
+    pivI.position.set(-0.08, 0.58, 0);
+    const alaI = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.24), alaMat);
+    alaI.position.set(-0.26, 0, 0);
+    alaI.rotation.x = Math.PI / 2;
+    pivI.add(alaI);
 
-    grp.add(cuerpoV, cabezaV, alaI, alaD);
-    grp.userData.alaIzq = alaI;
-    grp.userData.alaDer = alaD;
+    const pivD = new THREE.Group();
+    pivD.position.set(0.08, 0.58, 0);
+    const alaD = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.24), alaMat);
+    alaD.position.set(0.26, 0, 0);
+    alaD.rotation.x = Math.PI / 2;
+    pivD.add(alaD);
+
+    grp.add(cuerpoV, cabezaV, picoV, pivI, pivD);
+    grp.userData.alaIzq = pivI;
+    grp.userData.alaDer = pivD;
   } else {
     // 3. Criatura Terrestre Cuadrúpeda / Bestia Mítica
     const cuerpoB = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.26), new THREE.MeshLambertMaterial({ color: col }));
@@ -2228,6 +2358,197 @@ function crearCaravanaDetallada() {
 
   grp.add(carro, toldo, tiro);
   return grp;
+}
+
+// ============================================================
+// Ambiente Vivo 3D (Nubes volumétricas, Bandadas 3D, Barcos) & Objetos Aleatorios
+// ============================================================
+function crearAmbienteVivo3D() {
+  if (!ambienteVivoGroup) return;
+  nubes3D.length = 0;
+  bandadas3D.length = 0;
+  barcosMar3D.length = 0;
+
+  // 1) Nubes 3D translúcidas suaves
+  const matNube = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.56 });
+  const geoPuff = new THREE.SphereGeometry(1.0, 8, 6);
+  for (let i = 0; i < 8; i++) {
+    const grp = new THREE.Group();
+    for (let k = 0; k < 4; k++) {
+      const m = new THREE.Mesh(geoPuff, matNube);
+      m.position.set((k - 1.5) * 1.15, (k % 2) * 0.35, (k % 2 ? 0.4 : -0.35));
+      m.scale.set(1.25 + (k % 2) * 0.4, 0.65, 1.05);
+      grp.add(m);
+    }
+    grp.position.set((i * 11) % 72 - 4, 11.5 + (i % 3) * 1.8, 4 + (i * 5) % 34);
+    ambienteVivoGroup.add(grp);
+    nubes3D.push({ mesh: grp, spd: 0.45 + (i % 3) * 0.22 });
+  }
+
+  // 2) Bandadas de pájaros 3D vivas con alas pivotadas
+  const matAve = new THREE.MeshBasicMaterial({ color: 0xf4f8ff, side: THREE.DoubleSide });
+  const geoAla = new THREE.PlaneGeometry(0.36, 0.14);
+  for (let i = 0; i < 12; i++) {
+    const ave = new THREE.Group();
+    const pivL = new THREE.Group();
+    const aL = new THREE.Mesh(geoAla, matAve);
+    aL.position.set(-0.18, 0, 0);
+    aL.rotation.x = Math.PI / 2;
+    pivL.add(aL);
+    const pivR = new THREE.Group();
+    const aR = new THREE.Mesh(geoAla, matAve);
+    aR.position.set(0.18, 0, 0);
+    aR.rotation.x = Math.PI / 2;
+    pivR.add(aR);
+    ave.add(pivL, pivR);
+    ambienteVivoGroup.add(ave);
+    bandadas3D.push({
+      mesh: ave, pivL, pivR,
+      cx: 18 + (i % 3) * 16, cz: 12 + Math.floor(i / 4) * 9,
+      rx: 10 + (i % 3) * 4, rz: 7 + (i % 2) * 4,
+      alt: 5.2 + (i % 4) * 0.9,
+      spd: 0.38 + (i % 3) * 0.08,
+      ph: i * 0.65,
+    });
+  }
+
+  // 3) Barcos veleros navegando alrededor del continente
+  const matCasco = new THREE.MeshLambertMaterial({ color: 0x7c4a26 });
+  const matVela = new THREE.MeshLambertMaterial({ color: 0xfff4dd, side: THREE.DoubleSide });
+  for (let i = 0; i < 4; i++) {
+    const b = new THREE.Group();
+    const casco = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.95), matCasco);
+    const mastil = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 5), matCasco);
+    mastil.position.y = 0.5;
+    const vela = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.62), matVela);
+    vela.position.set(0, 0.62, 0.08);
+    b.add(casco, mastil, vela);
+    ambienteVivoGroup.add(b);
+    barcosMar3D.push({ mesh: b, ang: i * Math.PI * 0.5, rx: 38 + (i % 2) * 5, rz: 25 + (i % 2) * 4, spd: 0.055 + i * 0.01 });
+  }
+}
+
+function actualizarAmbienteVivo3D(dt) {
+  for (const n of nubes3D) {
+    n.mesh.position.x += n.spd * dt;
+    if (n.mesh.position.x > (ancho || 64) + 12) n.mesh.position.x = -12;
+  }
+  for (const av of bandadas3D) {
+    const t = animTime * av.spd + av.ph;
+    const x = av.cx + Math.cos(t) * av.rx;
+    const z = av.cz + Math.sin(t * 2) * av.rz * 0.65;
+    const vx = -Math.sin(t) * av.rx;
+    const vz = Math.cos(t * 2) * av.rz * 1.3;
+    av.mesh.position.set(x, av.alt + Math.sin(t * 3) * 0.35, z);
+    av.mesh.rotation.y = Math.atan2(vx, vz);
+    av.mesh.rotation.z = Math.sin(t) * 0.25;
+    const flap = Math.sin(animTime * 11 + av.ph * 4) * 0.72;
+    av.pivL.rotation.z = flap;
+    av.pivR.rotation.z = -flap;
+  }
+  const cxM = (ancho || 64) * 0.5, czM = (alto || 40) * 0.5;
+  for (const b of barcosMar3D) {
+    b.ang += b.spd * dt;
+    const x = cxM + Math.cos(b.ang) * b.rx;
+    const z = czM + Math.sin(b.ang) * b.rz;
+    b.mesh.position.set(x, 0.30 + Math.sin(animTime * 2.4 + b.ang) * 0.04, z);
+    b.mesh.rotation.y = Math.atan2(-Math.sin(b.ang) * b.rx, Math.cos(b.ang) * b.rz);
+    b.mesh.rotation.z = Math.sin(animTime * 2.1 + b.ang) * 0.09;
+  }
+}
+
+function crearObjetoAleatorio3D(tipo, x, z, baseH, colorHex) {
+  const grp = new THREE.Group();
+  grp.position.set(x, baseH, z);
+  grp.userData = { tipoObj: tipo, baseY: baseH, ph: Math.random() * 6.28, vx: (Math.random() - 0.5) * 0.6, vz: (Math.random() - 0.5) * 0.6 };
+
+  if (tipo === 'globo') {
+    const cesta = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.20, 0.26), new THREE.MeshLambertMaterial({ color: 0x7c4d25 }));
+    cesta.position.y = 0;
+    const globo = new THREE.Mesh(new THREE.SphereGeometry(0.58, 12, 10), new THREE.MeshLambertMaterial({ color: colorHex }));
+    globo.position.y = 1.05;
+    globo.scale.set(1, 1.18, 1);
+    const banda = new THREE.Mesh(new THREE.TorusGeometry(0.57, 0.05, 6, 16), new THREE.MeshBasicMaterial({ color: 0xffe478 }));
+    banda.position.y = 1.05;
+    banda.rotation.x = Math.PI / 2;
+    grp.add(cesta, globo, banda);
+    grp.position.y = baseH + 4.2;
+    grp.userData.baseY = baseH + 4.2;
+  } else if (tipo === 'obelisco') {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.22, 6), new THREE.MeshLambertMaterial({ color: 0x4b5362 }));
+    base.position.y = 0.11;
+    const torre = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.45, 4), new THREE.MeshLambertMaterial({ color: 0x2d384c }));
+    torre.position.y = 0.92;
+    const cristal = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), new THREE.MeshBasicMaterial({ color: colorHex }));
+    cristal.position.y = 1.95;
+    grp.userData.cristal = cristal;
+    grp.add(base, torre, cristal);
+  } else if (tipo === 'fogata') {
+    const piedras = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.07, 5, 8), new THREE.MeshLambertMaterial({ color: 0x6b7280 }));
+    piedras.rotation.x = Math.PI / 2;
+    piedras.position.y = 0.06;
+    const llama = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.45, 5), new THREE.MeshBasicMaterial({ color: 0xff7a22 }));
+    llama.position.y = 0.26;
+    const tienda = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.55, 4), new THREE.MeshLambertMaterial({ color: 0xe6d2a2 }));
+    tienda.position.set(0.65, 0.28, 0.2);
+    grp.userData.llama = llama;
+    grp.add(piedras, llama, tienda);
+  } else { // geiser
+    const boca = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.38, 0.18, 8), new THREE.MeshLambertMaterial({ color: 0x7a8594 }));
+    boca.position.y = 0.09;
+    const chorro = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.08, 1.6, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0x9cecff, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+    chorro.position.y = 0.95;
+    grp.userData.chorro = chorro;
+    grp.add(boca, chorro);
+  }
+  return grp;
+}
+
+function actualizarObjetosAleatorios3D(dt) {
+  if (!objetosAleatoriosGroup || !mapa || !snap) return;
+  const tickNow = snap.tick || 0;
+  if (objetosAleatorios3D.length < 7 || Math.abs(tickNow - ultimoTickObjetos3D) >= 40) {
+    ultimoTickObjetos3D = tickNow;
+    while (objetosAleatorios3D.length > 9) {
+      const viejo = objetosAleatorios3D.shift();
+      objetosAleatoriosGroup.remove(viejo);
+    }
+    const tipos = ['globo', 'obelisco', 'fogata', 'geiser'];
+    const colores = [0xff5a6e, 0x5ce1ff, 0xffd740, 0xb87aff, 0x3dd9a8];
+    const faltan = Math.max(1, 8 - objetosAleatorios3D.length);
+    for (let k = 0; k < faltan; k++) {
+      const rx = 4 + Math.floor(Math.random() * Math.max(1, (ancho || 64) - 8));
+      const rz = 4 + Math.floor(Math.random() * Math.max(1, (alto || 40) - 8));
+      const t = mapa[rz]?.[rx];
+      if (t === undefined || t === AGUA || t === MONTANA) continue;
+      const tipo = tipos[Math.floor(Math.random() * tipos.length)];
+      const col = colores[Math.floor(Math.random() * colores.length)];
+      const obj = crearObjetoAleatorio3D(tipo, rx, rz, ALTURA_SUELO[t] || 0.5, col);
+      objetosAleatoriosGroup.add(obj);
+      objetosAleatorios3D.push(obj);
+    }
+  }
+  for (const obj of objetosAleatorios3D) {
+    const u = obj.userData;
+    if (u.tipoObj === 'globo') {
+      obj.position.x = ((obj.position.x + u.vx * dt + (ancho || 64)) % (ancho || 64));
+      obj.position.z = ((obj.position.z + u.vz * dt + (alto || 40)) % (alto || 40));
+      obj.position.y = u.baseY + Math.sin(animTime * 1.4 + u.ph) * 0.45;
+      obj.rotation.y += dt * 0.35;
+    } else if (u.tipoObj === 'obelisco' && u.cristal) {
+      u.cristal.rotation.y += dt * 2.2;
+      u.cristal.position.y = 1.95 + Math.sin(animTime * 2.8 + u.ph) * 0.16;
+    } else if (u.tipoObj === 'fogata' && u.llama) {
+      const sc = 0.85 + Math.sin(animTime * 14 + u.ph) * 0.22;
+      u.llama.scale.set(1, sc, 1);
+      if (Math.random() < 0.025) spawnParticulaCoC(obj.position.x, obj.position.y + 0.4, obj.position.z, 'chispa');
+    } else if (u.tipoObj === 'geiser' && u.chorro) {
+      const pulso = Math.max(0.05, Math.sin(animTime * 1.8 + u.ph));
+      u.chorro.scale.set(1, pulso, 1);
+      u.chorro.position.y = 0.15 + pulso * 0.8;
+      u.chorro.material.opacity = pulso * 0.62;
+    }
+  }
 }
 
 // ============================================================
@@ -2595,48 +2916,81 @@ function animate(time) {
   }
   actualizarParticulasCoC(dt);
   if (meshArboles) {
-    meshArboles.position.x = Math.sin(animTime * 1.4) * 0.03;
+    const sway = Math.sin(animTime * 1.45) * 0.032;
+    meshArboles.position.x = sway;
+    if (meshArbolesTop) meshArbolesTop.position.x = sway * 1.65;
+  }
+  if (meshAgua) {
+    meshAgua.position.y = Math.sin(animTime * 1.6) * 0.025;
   }
   if (eventos3DGroup) {
     for (const ch of eventos3DGroup.children) {
       if (ch.userData && ch.userData.esVisitante) {
         ch.position.y = 1.55 + Math.sin(animTime * 3.0) * 0.22;
         ch.rotation.y += dt * 1.8;
+      } else if (ch.userData && ch.userData.esFenomeno) {
+        ch.rotation.z += dt * 0.35;
+        ch.position.y += Math.sin(animTime * 1.2) * 0.004;
       }
     }
   }
+  actualizarAmbienteVivo3D(dt);
+  actualizarObjetosAleatorios3D(dt);
 
-  // 5. Movimiento de Criaturas (Nadar / Volar / Caminar)
+  // 5. Movimiento de Criaturas (Nadar / Volar en arcos continuos / Caminar con rebote)
   for (const [key, c] of cuerposCriatura) {
     const cr = c.data;
     const dx = c.targetX - c.x, dy = c.targetY - c.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > 0.05) {
-      const paso = Math.min(dist, 2.0 * dt);
-      c.x += (dx / dist) * paso;
-      c.y += (dy / dist) * paso;
-      c.paso += paso * 5;
-      c.mesh.rotation.y = Math.atan2(dx, dy);
-    }
     const ix = Math.floor(Math.max(0, Math.min((ancho || 64) - 1, c.x)));
     const iy = Math.floor(Math.max(0, Math.min((alto || 40) - 1, c.y)));
     const baseH = ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO];
 
     if (c.mesh.userData.esVolador) {
-      // Vuelo suave con aleteo
-      c.mesh.position.set(c.x, baseH + 1.6 + Math.sin(animTime * 3 + cr.i) * 0.25, c.y);
+      if (dist > 0.15) {
+        const paso = Math.min(dist, 3.1 * dt);
+        c.x += (dx / dist) * paso;
+        c.y += (dy / dist) * paso;
+        c.mesh.rotation.y = Math.atan2(dx, dy);
+        c.mesh.rotation.z = Math.sin(animTime * 2.5 + cr.i) * 0.18;
+      } else {
+        // Nunca se queda estático: planea en círculos elegantes con inclinación bancaria
+        const ang = animTime * 1.15 + cr.i * 1.7;
+        const rx = c.targetX + Math.cos(ang) * 2.2;
+        const ry = c.targetY + Math.sin(ang) * 2.2;
+        const vx = -Math.sin(ang) * 2.2;
+        const vy = Math.cos(ang) * 2.2;
+        c.x += (rx - c.x) * Math.min(1, dt * 2.5);
+        c.y += (ry - c.y) * Math.min(1, dt * 2.5);
+        c.mesh.rotation.y = Math.atan2(vx, vy);
+        c.mesh.rotation.z = 0.28;
+      }
+      c.mesh.position.set(c.x, baseH + 2.2 + Math.sin(animTime * 3.2 + cr.i) * 0.35, c.y);
       if (c.mesh.userData.alaIzq && c.mesh.userData.alaDer) {
-        const aleteo = Math.sin(animTime * 9 + cr.i) * 0.45;
+        const aleteo = Math.sin(animTime * 11.5 + cr.i * 2.1) * 0.65;
         c.mesh.userData.alaIzq.rotation.z = aleteo;
         c.mesh.userData.alaDer.rotation.z = -aleteo;
       }
     } else if (c.mesh.userData.esAcuatica) {
-      // Natación ondulante
-      c.mesh.position.set(c.x, 0.12 + Math.sin(animTime * 3 + cr.i) * 0.04, c.y);
-      c.mesh.rotation.z = Math.sin(animTime * 4 + cr.i) * 0.12;
+      if (dist > 0.05) {
+        const paso = Math.min(dist, 1.8 * dt);
+        c.x += (dx / dist) * paso;
+        c.y += (dy / dist) * paso;
+        c.mesh.rotation.y = Math.atan2(dx, dy);
+      }
+      c.mesh.position.set(c.x, 0.14 + Math.sin(animTime * 3.2 + cr.i) * 0.045, c.y);
+      c.mesh.rotation.z = Math.sin(animTime * 4.5 + cr.i) * 0.14;
     } else {
-      // Caminata terrestre
-      c.mesh.position.set(c.x, baseH + Math.abs(Math.sin(c.paso || 0)) * 0.05, c.y);
+      if (dist > 0.05) {
+        const paso = Math.min(dist, 2.2 * dt);
+        c.x += (dx / dist) * paso;
+        c.y += (dy / dist) * paso;
+        c.paso += paso * 6;
+        c.mesh.rotation.y = Math.atan2(dx, dy);
+      }
+      const s = Math.abs(Math.sin(c.paso || 0));
+      c.mesh.position.set(c.x, baseH + s * 0.10, c.y);
+      c.mesh.scale.set(1 - s * 0.06, 1 + s * 0.10, 1 - s * 0.06);
     }
   }
 

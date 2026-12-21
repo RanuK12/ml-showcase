@@ -131,6 +131,7 @@ export class MotorVectorial {
     this.criaturasVis = new Map();
     this.caravanasVis = new Map();
     this.flashes = [];
+    this._cambiosVistos2D = new Set();
     this.particulasCoC = [];
     this.bandadas = Array.from({ length: 5 }, (_, i) => ({
       x: (i * 13 + 7) % 64,
@@ -1026,6 +1027,18 @@ export class MotorVectorial {
 
     // 8. Reliquias y Marcadores de Arcos Narrativos
     this._drawRelicsAndArcs(g, z);
+
+    // Reaccionar a creaciones nuevas / upgrades / reverdecer / criaturas con partículas 2D
+    for (const ch of (this.snap?.cambios || []).slice(-6)) {
+      const k = `${ch.tick}_${ch.tipo}_${(ch.centro || ch.puntos?.[0] || []).join(',')}`;
+      if (this._cambiosVistos2D.has(k)) continue;
+      this._cambiosVistos2D.add(k);
+      if (this._cambiosVistos2D.size > 200) this._cambiosVistos2D.clear();
+      const pt = ch.centro || (Array.isArray(ch.puntos) && ch.puntos[0]);
+      if (!pt || pt.length < 2) continue;
+      const tipoP = (ch.tipo === 'upgrade' || ch.tipo === 'ciudad') ? 'moneda' : 'chispa';
+      for (let i = 0; i < 4; i++) this._spawnParticulaCoC(Number(pt[0]) + 0.5, Number(pt[1]) + 0.5, tipoP);
+    }
 
     // 9. Criaturas, Caravanas, Ciudadanos CoC, Visitantes de Otro Plano y Partículas Físicas
     this._drawCreatures(g, z);
