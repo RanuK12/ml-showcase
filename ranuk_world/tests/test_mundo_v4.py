@@ -471,3 +471,33 @@ def test_archivo_historico_capitulos_y_export(tmp_path):
     bol = history_book.formatear_boletin_telegram_html(res)
     assert "Boletín de Mundo Ranuk" in bol
     st.cerrar()
+
+
+def test_rsi_civilizatorio_y_aprendizaje_ema(tmp_path):
+    from ranuk_world import aprendizaje
+    from ranuk_world.store import Store
+
+    st = Store(str(tmp_path / "test_rsi.db"))
+    lib = aprendizaje.Libreta(st)
+    for _ in range(10):
+        lib._sumar("bendecir", -0.4)
+    # Con EMA, varias experiencias positivas recientes deben remontar el puntaje más rápido que la media pura
+    for _ in range(5):
+        lib._sumar("bendecir", 0.9)
+    ap = lib.aprendido()["bendecir"]
+    assert ap["ema"] > ap["historico"]
+    # Sesgos sensibles al RSI
+    s_bajo = lib.sesgos(minimo_veces=3, rsi=22.0)
+    s_alto = lib.sesgos(minimo_veces=3, rsi=80.0)
+    assert s_bajo["bendecir"] > s_alto["bendecir"]
+
+    # Evolución anual: RSI y saber civilizatorio
+    m = Mundo(semilla=505, determinista=True)
+    for anio in range(1, 8):
+        m.tick = anio * 24
+        m._actualizar_rsi_y_evolucion()
+    assert 0.0 <= m.rsi <= 100.0
+    assert m.saber_civilizacion > 0
+    snap = m.snapshot()
+    assert "rsi" in snap and "tier_era" in snap
+    st.cerrar()

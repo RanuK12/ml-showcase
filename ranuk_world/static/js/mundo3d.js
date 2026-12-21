@@ -86,7 +86,14 @@ let meshesTerreno = {};
 let meshAgua = null, meshOceanoInf = null, aguaCount = 0;
 let meshArboles = null, meshMontanasPicos = null;
 let meshCaminos = null, meshCalles = null, meshPlazas = null;
-let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup;
+let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup;
+const particulasCoC = [];
+const geoPartPolvo = new THREE.SphereGeometry(0.06, 5, 4);
+const geoPartMoneda = new THREE.CylinderGeometry(0.08, 0.08, 0.025, 8);
+const geoPartChispa = new THREE.OctahedronGeometry(0.065, 0);
+const matPartPolvo = new THREE.MeshBasicMaterial({ color: 0xe8dec2, transparent: true, opacity: 0.65 });
+const matPartMoneda = new THREE.MeshBasicMaterial({ color: 0xffd740 });
+const matPartChispa = new THREE.MeshBasicMaterial({ color: 0xffe878 });
 let particulasClima = null;
 let solMesh, solCoronaMesh, solRayosMesh, lunaMesh, lunaHaloMesh, estrellasMesh;
 let sunLight, moonLight, hemiLight, ambientLight;
@@ -270,7 +277,8 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   combateGroup = new THREE.Group();
   riosGroup = new THREE.Group();
   eventos3DGroup = new THREE.Group();
-  scene.add(edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup);
+  particulasCoCGroup = new THREE.Group();
+  scene.add(edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup);
 
   crearAstros();
 
@@ -1629,6 +1637,57 @@ function actualizarEfectosCombate() {
   }
 }
 
+// ============================================================
+// Partículas Físicas estilo Clash of Clans (Polvo, Chispas, Monedas)
+// ============================================================
+function spawnParticulaCoC(x, y, z, tipo) {
+  if (!particulasCoCGroup || particulasCoC.length > 90) return;
+  const geo = tipo === 'moneda' ? geoPartMoneda : tipo === 'chispa' ? geoPartChispa : geoPartPolvo;
+  const mat = tipo === 'moneda' ? matPartMoneda : tipo === 'chispa' ? matPartChispa : matPartPolvo;
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  particulasCoCGroup.add(m);
+  const ang = Math.random() * Math.PI * 2;
+  const spd = tipo === 'moneda' ? 1.1 : tipo === 'chispa' ? 1.6 : 0.45;
+  particulasCoC.push({
+    mesh: m,
+    tipo,
+    vx: Math.cos(ang) * spd,
+    vy: tipo === 'moneda' ? 3.8 : tipo === 'chispa' ? 2.4 : 0.9,
+    vz: Math.sin(ang) * spd,
+    vida: 0,
+    max: tipo === 'moneda' ? 0.85 : tipo === 'chispa' ? 0.55 : 0.45,
+  });
+}
+
+function actualizarParticulasCoC(dt) {
+  for (let i = particulasCoC.length - 1; i >= 0; i--) {
+    const p = particulasCoC[i];
+    p.vida += dt;
+    if (p.vida >= p.max) {
+      particulasCoCGroup.remove(p.mesh);
+      particulasCoC.splice(i, 1);
+      continue;
+    }
+    const u = p.vida / p.max;
+    p.mesh.position.x += p.vx * dt;
+    p.mesh.position.y += p.vy * dt;
+    p.mesh.position.z += p.vz * dt;
+    if (p.tipo === 'moneda') {
+      p.vy -= 11.5 * dt;
+      p.mesh.rotation.y += dt * 10;
+      p.mesh.rotation.x = Math.PI / 2;
+    } else if (p.tipo === 'chispa') {
+      p.vy -= 6.5 * dt;
+      p.mesh.rotation.y += dt * 8;
+    } else {
+      p.vy *= 0.92;
+    }
+    const sc = p.tipo === 'polvo' ? (0.7 + u * 1.1) * (1 - u) : (1 - u * 0.7);
+    p.mesh.scale.setScalar(Math.max(0.05, sc));
+  }
+}
+
 // ---------- Efectos visibles de la geologia viva ----------
 // Erupciones, terremotos y crecidas cambian pocas casillas: sin un marcador
 // luminoso, un anillo expansivo y una sacudida de camara pasan desapercibidas.
@@ -1781,33 +1840,86 @@ function crearAgenteDetallado(a) {
     color = new THREE.Color().setHSL(((a.c % 360) + 360) % 360 / 360, 0.55, 0.52).getHex();
   }
 
-  // sombra barata
-  sombraSuelo(grp, 0.22, 0.30);
+  // sombra de contacto CoC
+  sombraSuelo(grp, 0.25, 0.34);
 
-  // cuerpo redondo CoC-ish
+  // piernitas articuladas CoC
+  const matPie = new THREE.MeshLambertMaterial({ color: 0x3b2c20 });
+  const pieL = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.13, 0.10), matPie);
+  pieL.position.set(-0.07, 0.07, 0);
+  const pieR = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.13, 0.10), matPie);
+  pieR.position.set(0.07, 0.07, 0);
+  grp.add(pieL, pieR);
+
+  // torso estilizado CoC + cinturón
   const cuerpoMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.18, 10, 8),
+    new THREE.CylinderGeometry(0.145, 0.17, 0.28, 8),
     new THREE.MeshLambertMaterial({ color })
   );
-  cuerpoMesh.position.set(0, 0.28, 0);
-  cuerpoMesh.scale.set(1.0, 1.15, 0.85);
-  grp.add(cuerpoMesh);
-
-  // cabeza grande
-  const cabezaMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.135, 10, 8),
-    new THREE.MeshLambertMaterial({ color: 0xf5c9a0 })
+  cuerpoMesh.position.set(0, 0.27, 0);
+  const cinturon = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.165, 0.165, 0.055, 8),
+    new THREE.MeshLambertMaterial({ color: 0x4b3320 })
   );
-  cabezaMesh.position.set(0, 0.52, 0);
+  cinturon.position.set(0, 0.19, 0);
+  grp.add(cuerpoMesh, cinturon);
+
+  // brazos articulados CoC
+  const matBrazo = new THREE.MeshLambertMaterial({ color: 0xf0c298 });
+  const brazoL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.20, 0.07), matBrazo);
+  brazoL.position.set(-0.19, 0.29, 0);
+  const brazoR = new THREE.Group();
+  brazoR.position.set(0.19, 0.35, 0);
+  const brazoRMesh = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.20, 0.07), matBrazo);
+  brazoRMesh.position.set(0, -0.07, 0);
+  brazoR.add(brazoRMesh);
+  grp.add(brazoL, brazoR);
+
+  // cabeza grande expresiva estilo Clash of Clans
+  const cabezaMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.155, 10, 8),
+    new THREE.MeshLambertMaterial({ color: 0xf6cba0 })
+  );
+  cabezaMesh.position.set(0, 0.54, 0);
   grp.add(cabezaMesh);
 
-  // ojitos
-  const ojoMat = new THREE.MeshBasicMaterial({ color: 0x2a2a2a });
-  const ojoL = new THREE.Mesh(new THREE.SphereGeometry(0.025, 5, 5), ojoMat);
-  ojoL.position.set(-0.045, 0.54, 0.12);
-  const ojoR = new THREE.Mesh(new THREE.SphereGeometry(0.025, 5, 5), ojoMat);
-  ojoR.position.set(0.045, 0.54, 0.12);
+  // ojitos + cejas sutiles
+  const ojoMat = new THREE.MeshBasicMaterial({ color: 0x1e1e24 });
+  const ojoL = new THREE.Mesh(new THREE.SphereGeometry(0.028, 5, 5), ojoMat);
+  ojoL.position.set(-0.05, 0.56, 0.138);
+  const ojoR = new THREE.Mesh(new THREE.SphereGeometry(0.028, 5, 5), ojoMat);
+  ojoR.position.set(0.05, 0.56, 0.138);
   grp.add(ojoL, ojoR);
+
+  // casco / gorro característico CoC según oficio
+  const of0 = a.o || '';
+  if (!a.j) {
+    if (of0 === 'guardia') {
+      const casco = new THREE.Mesh(new THREE.SphereGeometry(0.165, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.MeshLambertMaterial({ color: 0x9aa4b2 }));
+      casco.position.set(0, 0.56, 0);
+      const cresta = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.11, 0.20), new THREE.MeshLambertMaterial({ color: 0xe03b3b }));
+      cresta.position.set(0, 0.72, 0);
+      grp.add(casco, cresta);
+    } else if (of0 === 'granjero' || of0 === 'recolector') {
+      const sombrero = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.10, 8), new THREE.MeshLambertMaterial({ color: 0xe6c35c }));
+      sombrero.position.set(0, 0.67, 0);
+      grp.add(sombrero);
+    } else if (of0 === 'erudito' || of0 === 'alquimista') {
+      const gorro = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.22, 7), new THREE.MeshLambertMaterial({ color: of0 === 'alquimista' ? 0x8e5ce6 : 0x3b7dd8 }));
+      gorro.position.set(0, 0.73, 0);
+      grp.add(gorro);
+    } else if (of0 === 'constructor') {
+      const yelmo = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.08, 8), new THREE.MeshLambertMaterial({ color: 0xd98632 }));
+      yelmo.position.set(0, 0.67, 0);
+      grp.add(yelmo);
+    }
+  }
+
+  grp.userData.pieL = pieL;
+  grp.userData.pieR = pieR;
+  grp.userData.brazoL = brazoL;
+  grp.userData.brazoR = brazoR;
+  grp.userData.baseScale = 1.0;
 
   const o = a.o || '';
   const act = a.a || '';
@@ -1836,6 +1948,7 @@ function crearAgenteDetallado(a) {
     else if (/melancólico|melancolico|humilde|callado/.test(g)) sc = 0.88;
     else if (/visionario|lúcido|lucido|curioso/.test(g)) sc = 1.05;
     grp.scale.set(sc, sc, sc);
+    grp.userData.baseScale = sc;
     if (/visionario|devoto|piadoso|radiante/.test(g)) {
       const gemaA = new THREE.Mesh(new THREE.OctahedronGeometry(0.04), new THREE.MeshBasicMaterial({ color: 0x88ddff }));
       gemaA.position.set(0.12, 0.48, 0.06);
@@ -2419,10 +2532,41 @@ function animate(time) {
     const iy = Math.floor(Math.max(0, Math.min((alto || 40) - 1, c.y)));
     const baseH = ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO];
     const moving = dist > 0.04;
-    const bob = moving ? Math.abs(Math.sin(c.paso)) * 0.10 : Math.sin(animTime * 2.2 + (c.x || 0)) * 0.025;
+    const s = Math.sin(c.paso);
+    const bob = moving ? Math.abs(s) * 0.14 : Math.sin(animTime * 2.4 + (c.x || 0)) * 0.028;
     c.mesh.position.set(c.x, baseH + bob, c.y);
-    // ligera inclinación al caminar
-    if (c.mesh) c.mesh.rotation.z = moving ? Math.sin(c.paso) * 0.08 : 0;
+
+    // Físicas Clash of Clans: squash & stretch elástico + balanceo de piernas y brazos
+    const bs = c.mesh.userData.baseScale || 1.0;
+    const stretch = moving ? (Math.abs(s) - 0.5) * 0.14 : Math.sin(animTime * 2.4 + (c.x || 0)) * 0.025;
+    c.mesh.scale.set(bs * (1 - stretch * 0.45), bs * (1 + stretch), bs * (1 - stretch * 0.45));
+    c.mesh.rotation.z = moving ? s * 0.11 : 0;
+
+    if (c.mesh.userData.pieL && c.mesh.userData.pieR) {
+      c.mesh.userData.pieL.rotation.x = moving ? s * 0.85 : 0;
+      c.mesh.userData.pieR.rotation.x = moving ? -s * 0.85 : 0;
+    }
+    if (c.mesh.userData.brazoL && c.mesh.userData.brazoR) {
+      c.mesh.userData.brazoL.rotation.x = moving ? -s * 0.75 : Math.sin(animTime * 2.0 + c.x) * 0.08;
+      const trabajando = !moving && ['construir', 'talar', 'cosechar', 'cultivar', 'minar', 'investigar'].includes(a.a || '');
+      c.mesh.userData.brazoR.rotation.x = trabajando
+        ? -0.9 + Math.abs(Math.sin(animTime * 7.5 + c.x)) * 1.15
+        : (moving ? s * 0.75 : -Math.sin(animTime * 2.0 + c.x) * 0.08);
+      if (trabajando && Math.random() < 0.025) spawnParticulaCoC(c.x, baseH + 0.35, c.y, 'chispa');
+    }
+    if (moving && Math.random() < 0.018) {
+      spawnParticulaCoC(c.x, baseH + 0.05, c.y, 'polvo');
+    }
+  }
+
+  // 4b. Monedas CoC saltando ocasionalmente en mercados/caravanas + física parabólica
+  if (frameIndex % 22 === 0 && snap && snap.caravanas && snap.caravanas.length) {
+    const car = snap.caravanas[frameIndex % snap.caravanas.length];
+    spawnParticulaCoC(car.x, 0.8, car.y, 'moneda');
+  }
+  actualizarParticulasCoC(dt);
+  if (meshArboles) {
+    meshArboles.position.x = Math.sin(animTime * 1.4) * 0.03;
   }
 
   // 5. Movimiento de Criaturas (Nadar / Volar / Caminar)

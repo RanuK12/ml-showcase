@@ -365,7 +365,7 @@ async function arrancar() {
     tile("Ciudades / Obras", `${ciusVivas} / ${(snap.edificios || []).filter(e => e.t !== "ruina").length}`, `${snap.destruidas || 0} destruidas`, ACENTO.obras) +
     tile("Ánimo / Devoción", `${Math.round(snap.felicidad || 0)}% / ${Math.round(snap.devocion || 0)}%`, `estabilidad ${Math.round(snap.estabilidad || 70)}%`, ACENTO.felicidad) +
     tile("Saber", `${Math.round(snap.indice_saber || 0)}%`, `${snap.nivel_saber || "—"} (${fmt(snap.saber_absoluto || 0, true)})`, ACENTO.saber) +
-    tile("Caos / Entropía", `${Math.round((snap.caos || 0.5) * 100)}%`, `clima ${snap.clima || "despejado"}`, ACENTO.caos) +
+    tile("Caos / RSI", `${Math.round((snap.caos || 0.5) * 100)}% / ${Math.round(snap.rsi ?? 50)}`, `clima ${snap.clima || "despejado"} · ${snap.estado_rsi || "equilibrado"}`, ACENTO.caos) +
     tile("Tesorería Oro", fmt(rec.oro || 0, true), `💎 ${fmt(rec.cristal || 0, true)} · 🌾 ${fmt(snap.comida || 0, true)}`, ACENTO.oro) +
     tile("Eventos Inventados", snap.eventos_inventados || 0, `📖 ${(snap.arcos || []).length} arcos · 🏺 ${(snap.reliquias || []).length} reliquias`, "#64c8f0") +
     tile("Guerras / Doradas", `${snap.guerras || 0} / ${snap.edades_doradas || 0}`, `aguante ${snap.resistencia || 0}%`, "#f05e68") +
@@ -448,6 +448,9 @@ function pintarRejilla(filas, snap) {
     grafico(r, { titulo: "Saber hacia la Era Siguiente", acento: ACENTO.saber, filas, campo: "saber", nota: "Progreso porcentual dentro de la edad actual.", yMin: 0, yMax: 100, sufijo: "%" });
     if (filas.some(f => Number(f.caos || 0) > 0)) {
       grafico(r, { titulo: "Caos / Entropía del Mundo", acento: ACENTO.caos, filas, campo: "caos", nota: "Deriva no-determinista que modula eventos extraños y absurdos.", yMin: 0, yMax: 100, sufijo: "%" });
+    }
+    if (filas.some(f => Number(f.rsi || 0) > 0)) {
+      grafico(r, { titulo: "RSI Civilizatorio (Impulso)", acento: "#3dd9a8", filas, campo: "rsi", nota: "0-30 agotamiento · 30-70 equilibrio · 70-100 euforia (guía al Hacedor).", yMin: 0, yMax: 100 });
     }
     if (filas.some(f => Number(f.oro || 0) > 0)) {
       grafico(r, { titulo: "Tesorería (Oro)", acento: ACENTO.oro, filas, campo: "oro", nota: "Saldo neto entre comercio, producción y mantenimiento anual.", entero: true });

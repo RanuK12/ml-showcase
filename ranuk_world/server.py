@@ -309,7 +309,7 @@ class Simulacion:
     def _turno_demiurgo(self) -> int:
         snap = self.snapshot()
         sesgos_cuanticos = quantum_oracle.sesgos_para_demiurgo()
-        sesgos_aprendidos = self.libreta.sesgos()
+        sesgos_aprendidos = self.libreta.sesgos(rsi=float(snap.get("rsi", 50.0)))
         sesgos_combinados = dict(sesgos_aprendidos)
         for accion, factor in sesgos_cuanticos.items():
             sesgos_combinados[accion] = sesgos_combinados.get(accion, 1.0) * factor
@@ -1011,7 +1011,9 @@ class Handler(BaseHTTPRequestHandler):
         if ruta == "/api/aprendizaje":
             self._json({
                 "aprendido": SIM.libreta.aprendido(),
-                "sesgos": SIM.libreta.sesgos(),
+                "sesgos": SIM.libreta.sesgos(rsi=float(SIM.snapshot().get("rsi", 50.0))),
+                "rsi": round(float(SIM.snapshot().get("rsi", 50.0)), 1),
+                "estado_rsi": SIM.snapshot().get("estado_rsi", "equilibrado"),
                 "resumen": SIM.libreta.resumen(),
             })
             return

@@ -69,7 +69,8 @@ class Libreta:
     CREATE TABLE IF NOT EXISTS aprendizaje (
         accion  TEXT PRIMARY KEY,
         veces   INTEGER NOT NULL DEFAULT 0,
-        suma    REAL    NOT NULL DEFAULT 0
+        suma    REAL    NOT NULL DEFAULT 0,
+        ema     REAL    NOT NULL DEFAULT 0
     );
     """
 
@@ -77,6 +78,10 @@ class Libreta:
         self.store = store
         with store._lock:
             store._con.executescript(self.ESQUEMA)
+            cols = {r[1] for r in store._con.execute("PRAGMA table_info(aprendizaje)").fetchall()}
+            if "ema" not in cols:
+                store._con.execute("ALTER TABLE aprendizaje ADD COLUMN ema REAL NOT NULL DEFAULT 0")
+                store._con.execute("UPDATE aprendizaje SET ema = CASE WHEN veces > 0 THEN suma / veces ELSE 0 END")
             store._con.commit()
         self._pendientes: list[dict[str, Any]] = []
 
@@ -109,31 +114,64 @@ class Libreta:
                 resultados.append((accion, nota))
         return resultados
 
-    def _sumar(self, accion: str, nota: float) -> None:
+    def _sumar(self, accion: str, nota: float, alpha: float = 0.14) -> None:
         with self.store._lock:
-            self.store._con.execute(
-                "INSERT INTO aprendizaje (accion, veces, suma) VALUES (?, 1, ?) "
-                "ON CONFLICT(accion) DO UPDATE SET veces = veces + 1, suma = suma + ?",
-                (accion, nota, nota),
-            )
+            row = self.store._con.execute(
+                "SELECT veces, suma, ema FROM aprendizaje WHERE accion = ?", (accion,)
+            ).fetchone()
+            if row is None:
+                self.store._con.execute(
+                    "INSERT INTO aprendizaje (accion, veces, suma, ema) VALUES (?, 1, ?, ?)",
+                    (accion, nota, nota),
+                )
+            else:
+                prev_ema = float(row["ema"]) if row["ema"] is not None else (float(row["suma"]) / max(1, int(row["veces"])))
+                nuevo_ema = round((1.0 - alpha) * prev_ema + alpha * nota, 4)
+                self.store._con.execute(
+                    "UPDATE aprendizaje SET veces = veces + 1, suma = suma + ?, ema = ? WHERE accion = ?",
+                    (nota, nuevo_ema, accion),
+                )
             self.store._con.commit()
 
     def aprendido(self) -> dict[str, dict[str, float]]:
         with self.store._lock:
             filas = self.store._con.execute(
-                "SELECT accion, veces, suma FROM aprendizaje"
+                "SELECT accion, veces, suma, ema FROM aprendizaje"
             ).fetchall()
-        return {
-            f["accion"]: {"veces": f["veces"], "media": round(f["suma"] / f["veces"], 4)}
-            for f in filas if f["veces"]
-        }
+        out = {}
+        for f in filas:
+            if not f["veces"]:
+                continue
+            media_hist = f["suma"] / f["veces"]
+            ema = float(f["ema"]) if f["ema"] is not None else media_hist
+            # Mezcla adaptativa: 65% EMA reciente + 35% histórico para que el aprendizaje evolucione con los siglos
+            efectiva = round(0.65 * ema + 0.35 * media_hist, 4)
+            out[f["accion"]] = {
+                "veces": f["veces"],
+                "media": efectiva,
+                "ema": round(ema, 4),
+                "historico": round(media_hist, 4),
+            }
+        return out
 
-    def sesgos(self, minimo_veces: int = 3) -> dict[str, float]:
+    def sesgos(self, minimo_veces: int = 3, rsi: float = 50.0) -> dict[str, float]:
         salida: dict[str, float] = {}
+        restauradoras = {"bendecir", "restaurar", "iluminar", "multiplicar", "crear_estructura", "expandir_ciudad"}
+        disruptivas = {"catastrofe", "castigar", "crear_fenomeno"}
+        innovadoras = {"inventar", "crear_maravilla", "promulgar_ley_avanzada", "crear_criatura", "nuevo_oficio"}
         for accion, d in self.aprendido().items():
             if d["veces"] < minimo_veces:
                 continue
-            salida[accion] = max(0.45, min(2.0, 1.0 + d["media"] * 1.4))
+            mult = 1.0 + d["media"] * 1.45
+            if rsi < 32.0:
+                if accion in restauradoras:
+                    mult *= 1.35
+                elif accion in disruptivas:
+                    mult *= 0.45
+            elif rsi > 72.0:
+                if accion in innovadoras:
+                    mult *= 1.25
+            salida[accion] = round(max(0.35, min(2.2, mult)), 3)
         return salida
 
     def resumen(self, top: int = 6) -> str:

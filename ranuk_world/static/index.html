@@ -714,8 +714,8 @@
 </aside>
 
 <script type="module">
-import { MotorVectorial } from '/js/mundo_vector.js?v=46';
-import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=46';
+import { MotorVectorial } from '/js/mundo_vector.js?v=47';
+import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=47';
 
 const $ = (id) => document.getElementById(id);
 let ultimoSnap = null;
@@ -935,7 +935,7 @@ window.cambiarVista = async (vista) => {
     try {
       if (!mod3D) {
         mostrarToast('Cargando escena 3D interactiva...');
-        mod3D = await import('/js/mundo3d.js?v=46');
+        mod3D = await import('/js/mundo3d.js?v=47');
         mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
           externo: true,
           x: cx,
@@ -1306,14 +1306,21 @@ async function cargarAprendizaje() {
   try {
     const d = await (await fetch('/api/aprendizaje')).json();
     $('hacedor-resumen').textContent = d.resumen || 'Observando el mundo...';
+    const rsi = d.rsi !== undefined ? d.rsi : (ultimoSnap?.rsi ?? 50);
+    const estRsi = d.estado_rsi || ultimoSnap?.estado_rsi || 'equilibrado';
+    const colRsi = rsi >= 70 ? '#3dd9a8' : rsi <= 30 ? '#f05e68' : '#64c8f0';
+    const rsiHdr = `<div style="margin-bottom:6px;padding:6px 8px;border-radius:7px;background:rgba(255,255,255,0.04);display:flex;justify-content:space-between;align-items:center">
+      <span>📈 RSI Civilizatorio <b style="color:${colRsi}">${rsi}</b> (${esc(estRsi)})</span>
+      <span style="font-size:10px;color:var(--dim)">EMA adaptativo</span>
+    </div>`;
     const entries = Object.entries(d.aprendido || {}).sort((a, b) => b[1].media - a[1].media).slice(0, 10);
-    $('aprendizaje-box').innerHTML = entries.length ? entries.map(([acc, v]) => {
+    $('aprendizaje-box').innerHTML = rsiHdr + (entries.length ? entries.map(([acc, v]) => {
       const col = v.media >= 0 ? 'var(--verde)' : 'var(--rojo)';
       return `<div style="display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid rgba(255,255,255,0.04)">
         <span>${esc(acc)} <i style="color:var(--dim)">(${v.veces}×)</i></span>
         <b style="color:${col};font-family:var(--font-mono)">${v.media >= 0 ? '+' : ''}${v.media.toFixed(2)}</b>
       </div>`;
-    }).join('') : '<div style="color:var(--dim)">El Hacedor todavía está midiendo sus primeras intervenciones.</div>';
+    }).join('') : '<div style="color:var(--dim)">El Hacedor todavía está midiendo sus primeras intervenciones.</div>');
   } catch (_) {}
 }
 

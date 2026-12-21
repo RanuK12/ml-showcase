@@ -91,7 +91,10 @@ EDADES = EDADES_BASE
 def umbral_edad(i: int) -> float:
     if i < len(EDADES_BASE):
         return float(EDADES_BASE[i][1])
-    return EDADES_BASE[-1][1] * (1.85 ** (i - len(EDADES_BASE) + 1))
+    k = i - len(EDADES_BASE) + 1
+    # Crecimiento suave (cuadrático en vez de exponencial) para que la civilización
+    # nunca quede congelada en la misma era durante milenios.
+    return float(EDADES_BASE[-1][1] + k * 24000 + k * k * 4200)
 
 
 def nombre_edad(i: int) -> str:
@@ -375,6 +378,11 @@ class Mundo:
         self.edad_alcanzada = 0
         self._ticks_bajo_umbral = 0
         self._biomas_version = -1
+        # Saber civilizatorio acumulado (bibliotecas, inventos, leyendas, generaciones)
+        self.saber_civilizacion = 0.0
+        # Historial de pulso vital (para calcular el RSI civilizatorio 0..100)
+        self._pulso_rsi: list[float] = []
+        self.rsi = 50.0
 
         # --- Economía, Cultura, Caos y Entropía ---
         self.comida = 48.0
@@ -864,7 +872,79 @@ class Mundo:
 
     @property
     def conocimiento_total(self) -> float:
-        return sum(a.conocimiento for a in self.vivos)
+        return sum(a.conocimiento for a in self.vivos) + float(getattr(self, "saber_civilizacion", 0.0))
+
+    @property
+    def tier_era(self) -> int:
+        """Nivel arquitectónico visual (1: Madera, 2: Piedra, 3: Mármol/Oro, 4: Cristal/Astral)."""
+        e = self.indice_edad
+        if e <= 1:
+            return 1
+        if e <= 4:
+            return 2
+        if e <= 8:
+            return 3
+        return 4
+
+    @property
+    def estado_rsi(self) -> str:
+        r = float(getattr(self, "rsi", 50.0))
+        if r >= 70.0:
+            return "euforia"
+        if r <= 30.0:
+            return "agotado"
+        return "equilibrado"
+
+    def _actualizar_rsi_y_evolucion(self) -> None:
+        """Actualiza cada año el RSI civilizatorio (14 períodos), el saber acumulado
+        de bibliotecas/maravillas y la mejora visual de edificios maduros (niveles 1→4)."""
+        if self.tick % cfg.DAYS_PER_YEAR != 0 or not self.vivos:
+            return
+        # 1) Legado institucional de saber (permite cruzar eras a lo largo de los siglos)
+        bibs = sum(1 for e in self.edificios if e.tipo == BIBLIOTECA)
+        marav = len(self.maravillas)
+        ganancia = 14.0 + bibs * 6.5 + marav * 4.0 + len(self.inventos) * 1.2
+        self.saber_civilizacion = round(float(getattr(self, "saber_civilizacion", 0.0)) + ganancia, 1)
+
+        # 2) Índice de Impulso / RSI Civilizatorio (0..100, ventana de 14 años)
+        pob_norm = 100.0 * len(self.vivos) / max(1, self.techo_poblacion)
+        oro_norm = min(100.0, float(self.recursos.get("oro", 0.0)) / 180.0)
+        pulso = 0.30 * self.felicidad_media + 0.25 * pob_norm + 0.20 * self.estabilidad + 0.15 * oro_norm + 0.10 * self.devocion
+        hist = getattr(self, "_pulso_rsi", [])
+        hist.append(round(pulso, 2))
+        if len(hist) > 16:
+            hist = hist[-16:]
+        self._pulso_rsi = hist
+        if len(hist) >= 4:
+            ganas, perdidas = 0.0, 0.0
+            for i in range(1, len(hist)):
+                d = hist[i] - hist[i - 1]
+                if d >= 0:
+                    ganas += d
+                else:
+                    perdidas -= d
+            n = len(hist) - 1
+            ag, al = ganas / n, perdidas / n
+            if al < 1e-6:
+                self.rsi = 85.0 if ag > 0.05 else 50.0
+            else:
+                rs = ag / al
+                self.rsi = round(100.0 - (100.0 / (1.0 + rs)), 1)
+
+        # 3) Evolución arquitectónica: edificios maduros suben de nivel (1 -> tier_era, máx 4)
+        techo_nv = self.tier_era
+        mejorables = [
+            e for e in self.edificios
+            if e.tipo != RUINA and getattr(e, "nivel", 1) < techo_nv and (self.tick - e.tick) >= cfg.DAYS_PER_YEAR * 18
+        ]
+        if mejorables and self.recursos.get("oro", 0.0) >= 60.0:
+            elegido = self.rng.choice(mejorables)
+            elegido.nivel = min(4, getattr(elegido, "nivel", 1) + 1)
+            self.recursos["oro"] = max(0.0, round(self.recursos.get("oro", 0.0) - 25.0, 1))
+            self.cambios.append({
+                "tick": self.tick, "tipo": "upgrade", "centro": [elegido.x, elegido.y],
+                "edificio": elegido.tipo, "nivel": elegido.nivel,
+            })
 
     def _indice_edad_crudo(self) -> int:
         total = self.conocimiento_total
@@ -3301,6 +3381,7 @@ class Mundo:
         self._geologia()
         self._procesar_cadena()
         self._actualizar_edad()
+        self._actualizar_rsi_y_evolucion()
         self._sincronizar_biomas()
         if len(self.agentes) > cfg.POP_TECHO_DURO * 3:
             self.agentes = [a for a in self.agentes if a.vivo][-cfg.POP_TECHO_DURO:]
@@ -3353,6 +3434,10 @@ class Mundo:
             "tick": self.tick,
             "anio": self.anio,
             "era": self.era,
+            "indice_edad": self.indice_edad,
+            "tier_era": self.tier_era,
+            "rsi": round(float(getattr(self, "rsi", 50.0)), 1),
+            "estado_rsi": self.estado_rsi,
             "determinista": self.determinista,
             "arquetipo_mapa": self.arquetipo_mapa,
             "poblacion": len(self.vivos),
@@ -3524,6 +3609,9 @@ class Mundo:
             "nombres_edad": {str(k): v for k, v in self.nombres_edad.items()},
             "edad_alcanzada": self.edad_alcanzada,
             "ticks_bajo_umbral": self._ticks_bajo_umbral,
+            "saber_civilizacion": round(float(getattr(self, "saber_civilizacion", 0.0)), 1),
+            "rsi": round(float(getattr(self, "rsi", 50.0)), 1),
+            "pulso_rsi": list(getattr(self, "_pulso_rsi", [])[-16:]),
             "version_mapa": self.version_mapa,
             "mapa": "".join(str(t) for fila in self.mapa for t in fila),
             "elevacion": self.elevacion,
@@ -3626,6 +3714,9 @@ class Mundo:
         m.eventos = []
         if not m.agentes:
             m._poblar()
+        m.saber_civilizacion = float(d.get("saber_civilizacion", 0.0))
+        m.rsi = float(d.get("rsi", 50.0))
+        m._pulso_rsi = [float(x) for x in (d.get("pulso_rsi") or [])][-16:]
         if "edad_alcanzada" in d:
             m.edad_alcanzada = int(d["edad_alcanzada"])
             m._ticks_bajo_umbral = int(d.get("ticks_bajo_umbral", 0))

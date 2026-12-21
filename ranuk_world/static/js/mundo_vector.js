@@ -10,22 +10,22 @@ import { escudoSVG } from './vectores_svg.js';
 const AGUA = 0, ARENA = 1, PASTO = 2, BOSQUE = 3, PIEDRA = 4, MONTANA = 5;
 
 const BIOMA_COLOR = {
-  oceano: '#0d2b45',
-  costa: '#15476b',
-  playa: '#dfc48b',
-  duna: '#d5b070',
-  estepa: '#99aa5c',
-  pradera: '#4e9f5d',
-  pantano: '#397358',
-  bosque: '#2d7244',
-  selva: '#1f613b',
-  bosque_alto: '#2a5e40',
-  tundra: '#7b9999',
-  colina: '#76808a',
-  roca_viva: '#7e8690',
-  ceniza: '#635c63',
-  montana: '#5d6673',
-  volcan: '#4e424a',
+  oceano: '#0e3252',
+  costa: '#18547d',
+  playa: '#ebd192',
+  duna: '#dfb874',
+  estepa: '#a3b65e',
+  pradera: '#57b854',
+  pantano: '#3d825e',
+  bosque: '#2d8544',
+  selva: '#217341',
+  bosque_alto: '#2e7048',
+  tundra: '#7da1a4',
+  colina: '#7b8590',
+  roca_viva: '#828b96',
+  ceniza: '#665e66',
+  montana: '#606a78',
+  volcan: '#52444d',
 };
 
 const TERRENO_FALLBACK = {
@@ -131,6 +131,15 @@ export class MotorVectorial {
     this.criaturasVis = new Map();
     this.caravanasVis = new Map();
     this.flashes = [];
+    this.particulasCoC = [];
+    this.bandadas = Array.from({ length: 5 }, (_, i) => ({
+      x: (i * 13 + 7) % 64,
+      y: 6 + (i * 7) % 28,
+      vx: 1.4 + (i % 3) * 0.45,
+      vy: (i % 2 === 0 ? 0.22 : -0.18),
+      n: 3 + (i % 3),
+      ph: i * 1.7,
+    }));
     this.cambiosVistos = new Set();
 
     // Partículas de clima, nubes, streamlines de viento y humo
@@ -1018,10 +1027,12 @@ export class MotorVectorial {
     // 8. Reliquias y Marcadores de Arcos Narrativos
     this._drawRelicsAndArcs(g, z);
 
-    // 9. Criaturas, Caravanas y Ciudadanos
+    // 9. Criaturas, Caravanas, Ciudadanos CoC y Partículas Físicas
     this._drawCreatures(g, z);
     this._drawCaravans(g, z);
     this._drawCitizens(g, z);
+    this._drawParticulasCoC(g, z, dt);
+    if (this.capas.atmosfera) this._drawBirdFlocks(g, z, dt);
 
     // 9b. Efectos vivos de terreno: cenizas volcánicas y luciérnagas nocturnas
     if (this.capas.atmosfera) this._drawAmbientParticles(g, z, esNoche);
@@ -1227,6 +1238,16 @@ export class MotorVectorial {
         g.closePath();
         g.fill();
         continue;
+      }
+
+      // Destello arquitectónico por nivel evolutivo (nv 2..4)
+      const nv = e.nv || 1;
+      if (nv >= 3 && z >= 14 && t !== 'ruina') {
+        g.strokeStyle = nv >= 4 ? 'rgba(100, 224, 255, 0.72)' : 'rgba(245, 211, 114, 0.58)';
+        g.lineWidth = 1.25;
+        g.beginPath();
+        g.roundRect(cx - z * 0.38, cy - z * 0.34, z * 0.76, z * 0.62, 4);
+        g.stroke();
       }
 
       if (t === 'granja') {
@@ -1592,22 +1613,100 @@ export class MotorVectorial {
     }
   }
 
+  _spawnParticulaCoC(x, y, tipo) {
+    if (this.particulasCoC.length > 80) return;
+    const ang = Math.random() * Math.PI * 2;
+    this.particulasCoC.push({
+      x, y, tipo,
+      vx: Math.cos(ang) * (tipo === 'moneda' ? 0.9 : 0.45),
+      vy: tipo === 'moneda' ? -2.8 : tipo === 'chispa' ? -1.8 : -0.5,
+      t: 0,
+      max: tipo === 'moneda' ? 0.85 : 0.5,
+    });
+  }
+
+  _drawParticulasCoC(g, z, dt) {
+    if (this.caravanasVis.size && Math.random() < 0.08) {
+      const first = this.caravanasVis.values().next().value;
+      if (first) this._spawnParticulaCoC(first.x + 0.5, first.y + 0.3, 'moneda');
+    }
+    for (let i = this.particulasCoC.length - 1; i >= 0; i--) {
+      const p = this.particulasCoC[i];
+      p.t += dt;
+      if (p.t >= p.max) { this.particulasCoC.splice(i, 1); continue; }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.tipo === 'moneda') p.vy += 8.2 * dt;
+      else if (p.tipo === 'chispa') p.vy += 4.5 * dt;
+      const u = p.t / p.max;
+      const px = p.x * z, py = p.y * z;
+      g.save();
+      g.globalAlpha = Math.max(0, 1 - u);
+      if (p.tipo === 'moneda') {
+        g.fillStyle = '#ffd740';
+        g.strokeStyle = '#6e4500';
+        g.lineWidth = 1;
+        g.beginPath();
+        g.ellipse(px, py, Math.max(2.2, z * 0.13), Math.max(1.8, z * 0.13 * Math.abs(Math.cos(this.time * 12 + i))), 0, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      } else if (p.tipo === 'chispa') {
+        g.fillStyle = '#fff08a';
+        g.beginPath();
+        g.arc(px, py, Math.max(1.5, z * 0.08 * (1 - u)), 0, Math.PI * 2);
+        g.fill();
+      } else {
+        g.fillStyle = 'rgba(235, 224, 196, 0.7)';
+        g.beginPath();
+        g.arc(px, py, Math.max(1.4, z * 0.09 * (0.6 + u)), 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
+    }
+  }
+
+  _drawBirdFlocks(g, z, dt) {
+    g.save();
+    g.strokeStyle = 'rgba(240, 248, 255, 0.52)';
+    g.lineWidth = Math.max(1.1, z * 0.055);
+    g.lineCap = 'round';
+    for (const b of this.bandadas) {
+      b.x = (b.x + b.vx * dt + this.ancho + 8) % (this.ancho + 8);
+      b.y = (b.y + b.vy * dt + this.alto + 6) % (this.alto + 6);
+      const bx = (b.x - 4) * z, by = (b.y - 3) * z;
+      for (let k = 0; k < b.n; k++) {
+        const ox = bx - k * z * 0.42;
+        const oy = by + (k % 2 === 0 ? -1 : 1) * k * z * 0.22;
+        const wing = Math.sin(this.time * 9 + b.ph + k) * z * 0.14;
+        g.beginPath();
+        g.moveTo(ox - z * 0.16, oy + wing);
+        g.quadraticCurveTo(ox - z * 0.06, oy - z * 0.08, ox, oy);
+        g.quadraticCurveTo(ox + z * 0.06, oy - z * 0.08, ox + z * 0.16, oy + wing);
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+
   _drawCitizens(g, z) {
     for (const vis of this.agentesVis.values()) {
       const a = vis.data;
-      const bob = Math.abs(Math.sin(vis.phase)) * z * 0.06;
+      const s = Math.sin(vis.phase * 1.45);
+      const bob = Math.abs(s) * z * 0.10;
       const px = (vis.x + 0.5) * z;
       const py = (vis.y + 0.5) * z - bob;
-      const r = clamp(z * 0.17, 2.6, 7.5);
+      const r = clamp(z * 0.185, 2.8, 8.2);
+      const stretch = (Math.abs(s) - 0.5) * 0.16;
 
-      g.fillStyle = 'rgba(0,0,0,0.34)';
+      // Sombra de contacto CoC
+      g.fillStyle = 'rgba(0,0,0,0.36)';
       g.beginPath();
-      g.ellipse(px, (vis.y + 0.5) * z + r * 0.8, r * 0.85, r * 0.42, 0, 0, Math.PI * 2);
+      g.ellipse(px, (vis.y + 0.5) * z + r * 0.85, r * (0.95 - Math.abs(s) * 0.15), r * 0.42, 0, 0, Math.PI * 2);
       g.fill();
 
       if (this.capas.halos_ilustres && (a.j || a.l || a.rel)) {
         const colHalo = a.j ? '#ffd75e' : a.l ? '#b993ff' : '#3dd9a8';
-        const pulso = 1.55 + Math.sin(this.time * 3.2 + a.i) * 0.28;
+        const pulso = 1.6 + Math.sin(this.time * 3.2 + a.i) * 0.28;
         g.save();
         g.strokeStyle = colHalo;
         g.globalAlpha = 0.85;
@@ -1623,27 +1722,96 @@ export class MotorVectorial {
         g.restore();
       }
 
+      // Personaje estilo Clash of Clans (squash & stretch + contorno oscuro + casco/herramienta)
+      g.save();
+      g.translate(px, py);
+      g.scale(1 - stretch * 0.45, 1 + stretch);
+
+      // Piernitas alternando paso
+      g.fillStyle = '#3b2b1d';
+      g.beginPath();
+      g.arc(-r * 0.36, r * 0.78 + s * r * 0.18, r * 0.26, 0, Math.PI * 2);
+      g.arc(r * 0.36, r * 0.78 - s * r * 0.18, r * 0.26, 0, Math.PI * 2);
+      g.fill();
+
+      // Torso + contorno CoC
       g.fillStyle = COLOR_OFICIO[a.o] || `hsl(${a.c || 200}, 58%, 58%)`;
+      g.strokeStyle = '#151923';
+      g.lineWidth = Math.max(0.9, r * 0.18);
       g.beginPath();
-      g.arc(px, py + r * 0.2, r * 0.92, 0, Math.PI * 2);
+      g.roundRect(-r * 0.72, -r * 0.22, r * 1.44, r * 1.02, r * 0.42);
       g.fill();
+      g.stroke();
 
-      g.fillStyle = '#f6d1ad';
+      // Cabeza grande expresiva + ojitos
+      g.fillStyle = '#f8d2ab';
       g.beginPath();
-      g.arc(px, py - r * 0.65, r * 0.62, 0, Math.PI * 2);
+      g.arc(0, -r * 0.68, r * 0.72, 0, Math.PI * 2);
       g.fill();
+      g.stroke();
 
+      if (r >= 4.0) {
+        g.fillStyle = '#1a1d26';
+        g.beginPath();
+        g.arc(-r * 0.24, -r * 0.70, r * 0.13, 0, Math.PI * 2);
+        g.arc(r * 0.24, -r * 0.70, r * 0.13, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      // Casco / Sombrero / Corona CoC por oficio
       if (a.j) {
         g.fillStyle = '#ffd75e';
         g.beginPath();
-        g.moveTo(px - r * 0.55, py - r * 1.2);
-        g.lineTo(px - r * 0.3, py - r * 1.7);
-        g.lineTo(px, py - r * 1.35);
-        g.lineTo(px + r * 0.3, py - r * 1.7);
-        g.lineTo(px + r * 0.55, py - r * 1.2);
+        g.moveTo(-r * 0.60, -r * 1.24);
+        g.lineTo(-r * 0.34, -r * 1.82);
+        g.lineTo(0, -r * 1.42);
+        g.lineTo(r * 0.34, -r * 1.82);
+        g.lineTo(r * 0.60, -r * 1.24);
         g.closePath();
         g.fill();
+        g.stroke();
+      } else if (a.o === 'guardia') {
+        g.fillStyle = '#9aa6b5';
+        g.beginPath();
+        g.arc(0, -r * 0.85, r * 0.72, Math.PI, 0);
+        g.fill();
+        g.fillStyle = '#e54853';
+        g.fillRect(-r * 0.14, -r * 1.72, r * 0.28, r * 0.45);
+      } else if (a.o === 'granjero' || a.o === 'recolector') {
+        g.fillStyle = '#e8c456';
+        g.beginPath();
+        g.ellipse(0, -r * 1.18, r * 0.95, r * 0.28, 0, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      } else if (a.o === 'erudito' || a.o === 'alquimista') {
+        g.fillStyle = a.o === 'alquimista' ? '#9b6bff' : '#3e84e5';
+        g.beginPath();
+        g.moveTo(-r * 0.62, -r * 1.15);
+        g.lineTo(0, -r * 1.95);
+        g.lineTo(r * 0.62, -r * 1.15);
+        g.closePath();
+        g.fill();
+        g.stroke();
+      } else if (a.o === 'constructor') {
+        g.fillStyle = '#e8953a';
+        g.beginPath();
+        g.arc(0, -r * 0.92, r * 0.70, Math.PI, 0);
+        g.fill();
+        g.stroke();
       }
+
+      // Herramienta/arma pequeña en mano derecha
+      if (r >= 4.2 && (a.o === 'guardia' || a.o === 'constructor' || a.o === 'erudito')) {
+        g.strokeStyle = a.o === 'erudito' ? '#64e0ff' : '#dce4f0';
+        g.lineWidth = Math.max(1.2, r * 0.22);
+        g.beginPath();
+        g.moveTo(r * 0.75, r * 0.35);
+        g.lineTo(r * 1.12, -r * 0.45 + s * r * 0.2);
+        g.stroke();
+      }
+      g.restore();
+
+      if (Math.random() < 0.002) this._spawnParticulaCoC(vis.x + 0.5, vis.y + 0.6, 'polvo');
 
       if (this.capas.pensamientos && z >= 25 && a.p && (a.i % 3 === 0 || a.j || a.l)) {
         g.font = '600 9px Inter, system-ui, sans-serif';
