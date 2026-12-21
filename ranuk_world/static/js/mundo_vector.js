@@ -1027,10 +1027,11 @@ export class MotorVectorial {
     // 8. Reliquias y Marcadores de Arcos Narrativos
     this._drawRelicsAndArcs(g, z);
 
-    // 9. Criaturas, Caravanas, Ciudadanos CoC y Partículas Físicas
+    // 9. Criaturas, Caravanas, Ciudadanos CoC, Visitantes de Otro Plano y Partículas Físicas
     this._drawCreatures(g, z);
     this._drawCaravans(g, z);
     this._drawCitizens(g, z);
+    this._drawPlanarVisitors(g, z);
     this._drawParticulasCoC(g, z, dt);
     if (this.capas.atmosfera) this._drawBirdFlocks(g, z, dt);
 
@@ -1686,6 +1687,76 @@ export class MotorVectorial {
       }
     }
     g.restore();
+  }
+
+  _drawPlanarVisitors(g, z) {
+    const lista = this.snap?.visitantes || [];
+    for (const v of lista) {
+      const px = (v.x + 0.5) * z;
+      const py = (v.y + 0.5) * z - Math.sin(this.time * 3.2) * z * 0.22;
+      const col = v.color || '#5ce1ff';
+      const r = clamp(z * 0.42, 6, 16);
+
+      g.save();
+      // Sombra etérea en el suelo
+      g.fillStyle = col + '44';
+      g.beginPath();
+      g.ellipse(px, (v.y + 0.5) * z + r * 0.65, r * 1.05, r * 0.42, 0, 0, Math.PI * 2);
+      g.fill();
+
+      // Doble órbita giratoria prismática
+      g.translate(px, py);
+      g.strokeStyle = col;
+      g.lineWidth = 1.8;
+      g.save();
+      g.rotate(this.time * 1.8);
+      g.beginPath();
+      g.ellipse(0, 0, r * 1.45, r * 0.52, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+
+      g.save();
+      g.rotate(-this.time * 1.4 + 0.8);
+      g.strokeStyle = '#ffffffcc';
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.ellipse(0, 0, r * 1.25, r * 0.45, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+
+      // Núcleo romboidal luminoso
+      g.fillStyle = col;
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 1.3;
+      g.beginPath();
+      g.moveTo(0, -r * 0.95);
+      g.lineTo(r * 0.68, 0);
+      g.lineTo(0, r * 0.95);
+      g.lineTo(-r * 0.68, 0);
+      g.closePath();
+      g.fill();
+      g.stroke();
+
+      // Etiqueta flotante del Visitante
+      if (z >= 10) {
+        g.font = '700 10px "Space Grotesk", system-ui, sans-serif';
+        const txt = `🌀 ${v.nombre}`;
+        const tw = g.measureText(txt).width + 12;
+        g.fillStyle = 'rgba(7, 11, 20, 0.9)';
+        g.strokeStyle = col;
+        g.lineWidth = 1.1;
+        g.beginPath();
+        g.roundRect(-tw / 2, -r * 1.9 - 14, tw, 17, 7);
+        g.fill();
+        g.stroke();
+        g.fillStyle = '#ffffff';
+        g.textAlign = 'center';
+        g.fillText(txt, 0, -r * 1.9 - 2);
+      }
+      g.restore();
+
+      if (Math.random() < 0.25) this._spawnParticulaCoC(v.x + 0.5, v.y + 0.4, 'chispa');
+    }
   }
 
   _drawCitizens(g, z) {

@@ -529,6 +529,8 @@
         <button class="action-btn" onclick="dispararEvento({arco:true})">📖 Iniciar Arco</button>
         <button class="action-btn" onclick="mutarEvento('cruce')">🧬 Cruzar 2 Eventos</button>
         <button class="action-btn" onclick="fetch('/api/geo?tipo=aleatorio')">🌋 Geología Viva</button>
+        <button class="action-btn ia" onclick="invocarVisitante()">🌀 Visitante Planar</button>
+        <button class="action-btn" style="border-color:rgba(240,94,104,0.45);color:#ffb3b9" onclick="desatarDesastre()">☄️ Megadesastre</button>
       </div>
     </div>
 
@@ -714,8 +716,8 @@
 </aside>
 
 <script type="module">
-import { MotorVectorial } from '/js/mundo_vector.js?v=47';
-import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=47';
+import { MotorVectorial } from '/js/mundo_vector.js?v=48';
+import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=48';
 
 const $ = (id) => document.getElementById(id);
 let ultimoSnap = null;
@@ -935,7 +937,7 @@ window.cambiarVista = async (vista) => {
     try {
       if (!mod3D) {
         mostrarToast('Cargando escena 3D interactiva...');
-        mod3D = await import('/js/mundo3d.js?v=47');
+        mod3D = await import('/js/mundo3d.js?v=48');
         mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
           externo: true,
           x: cx,
@@ -1181,8 +1183,12 @@ function pintarMundoTab(s) {
 
   const rels = s.reliquias || [];
   const leys = s.leyendas || [];
+  const visAct = s.visitantes || [];
+  const marcasPl = s.marcas_planares || [];
   $('lista-reliquias').innerHTML = [
-    ...rels.slice(-5).reverse().map(r => `<div class="card" style="padding:7px 10px;cursor:pointer" onclick="enfocarMundo(${r.x + 0.5}, ${r.y + 0.5}, 30)"><b>🏺 ${esc(r.nombre)}</b> <span class="badge badge-${r.rareza === 'absurda' ? 'absurda' : 'cosmica'}">${esc(r.rareza)}</span><div class="entity-sub">En ${esc(r.ubicacion)} · +${r.efecto_sobre}</div></div>`),
+    ...visAct.map(v => `<div class="card" style="padding:7px 10px;cursor:pointer;border-color:${esc(v.color || '#5ce1ff')}" onclick="enfocarMundo(${v.x + 0.5}, ${v.y + 0.5}, 32)"><b>🌀 ${esc(v.nombre)} · ${esc(v.titulo)}</b> <span class="badge badge-ia">En el mapa</span><div class="entity-sub">Desde ${esc(v.plano)} · ${esc(v.marca)}</div></div>`),
+    ...marcasPl.slice(-4).reverse().map(m => `<div class="card" style="padding:7px 10px;cursor:pointer" onclick="enfocarMundo(${m.x + 0.5}, ${m.y + 0.5}, 28)"><b>✨ Huella de ${esc(m.nombre)}</b> <span class="badge badge-cosmica">Año ${m.anio}</span><div class="entity-sub">${esc(m.titulo)} (${esc(m.plano)}) · ${esc(m.marca)}</div></div>`),
+    ...rels.slice(-4).reverse().map(r => `<div class="card" style="padding:7px 10px;cursor:pointer" onclick="enfocarMundo(${r.x + 0.5}, ${r.y + 0.5}, 30)"><b>🏺 ${esc(r.nombre)}</b> <span class="badge badge-${r.rareza === 'absurda' ? 'absurda' : 'cosmica'}">${esc(r.rareza)}</span><div class="entity-sub">En ${esc(r.ubicacion)} · +${r.efecto_sobre}</div></div>`),
     ...leys.slice(-4).reverse().map(l => `<div class="card" style="padding:7px 10px"><b>${esc(l.icono)} ${esc(l.nombre)} ${esc(l.titulo)}</b><div class="entity-sub">Año ${l.anio} · ${esc(l.gesta)}</div></div>`),
   ].join('') || '<div class="card" style="color:var(--dim);font-size:11px">Aún no se descubrieron reliquias ni leyendas.</div>';
 }
@@ -1575,6 +1581,18 @@ window.mutarEvento = async (modo) => {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modo }),
   });
   setTimeout(cargarNoticias, 600);
+};
+
+window.invocarVisitante = async () => {
+  mostrarToast('🌀 Abriendo grieta hacia otro plano...', 2600);
+  await fetch('/api/world/visitor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  setTimeout(cargarNoticias, 800);
+};
+
+window.desatarDesastre = async () => {
+  mostrarToast('☄️ Desatando megadesastre natural sorpresa...', 2600);
+  await fetch('/api/world/disaster', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  setTimeout(cargarNoticias, 800);
 };
 
 window.ajustarCaos = async (pct) => {

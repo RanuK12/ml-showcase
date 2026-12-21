@@ -797,6 +797,35 @@ function actualizarHacesEventos3D() {
     ring.position.set(a.x, 0.58, a.y);
     eventos3DGroup.add(ring);
   }
+  // 4) Visitantes de Otro Plano (entidad flotante etérea con doble anillo orbital + haz)
+  for (const v of (snap.visitantes || [])) {
+    const col = new THREE.Color(v.color || '#5ce1ff');
+    const grpV = new THREE.Group();
+    grpV.position.set(v.x, 1.55, v.y);
+    grpV.userData.esVisitante = true;
+
+    const nucleo = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.42, 0),
+      new THREE.MeshBasicMaterial({ color: col })
+    );
+    const aro1 = new THREE.Mesh(
+      new THREE.TorusGeometry(0.75, 0.045, 6, 24),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9 })
+    );
+    aro1.rotation.x = Math.PI / 3;
+    const aro2 = new THREE.Mesh(
+      new THREE.TorusGeometry(0.95, 0.032, 6, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65 })
+    );
+    aro2.rotation.y = Math.PI / 3;
+    const haz = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.10, 0.55, 8.5, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    );
+    haz.position.y = 3.2;
+    grpV.add(nucleo, aro1, aro2, haz);
+    eventos3DGroup.add(grpV);
+  }
 }
 
 // ============================================================
@@ -2567,6 +2596,14 @@ function animate(time) {
   actualizarParticulasCoC(dt);
   if (meshArboles) {
     meshArboles.position.x = Math.sin(animTime * 1.4) * 0.03;
+  }
+  if (eventos3DGroup) {
+    for (const ch of eventos3DGroup.children) {
+      if (ch.userData && ch.userData.esVisitante) {
+        ch.position.y = 1.55 + Math.sin(animTime * 3.0) * 0.22;
+        ch.rotation.y += dt * 1.8;
+      }
+    }
   }
 
   // 5. Movimiento de Criaturas (Nadar / Volar / Caminar)

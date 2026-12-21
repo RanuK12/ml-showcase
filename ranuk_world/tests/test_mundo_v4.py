@@ -501,3 +501,37 @@ def test_rsi_civilizatorio_y_aprendizaje_ema(tmp_path):
     snap = m.snapshot()
     assert "rsi" in snap and "tier_era" in snap
     st.cerrar()
+
+
+def test_megadesastres_involucion_y_visitante_planar():
+    m = Mundo(semilla=606, determinista=True)
+    m.saber_civilizacion = 5000.0
+    m.edad_alcanzada = 3
+    m.estabilidad = 30.0
+    # 1) Meteorito e invierno volcánico alteran el mapa / saber
+    res_met = m.disparar_desastre_mayor("meteorito")
+    assert res_met["tipo"] == "meteorito"
+    assert m.saber_civilizacion < 5000.0
+    res_inv = m.disparar_desastre_mayor("invierno_volcanico")
+    assert res_inv["tipo"] == "invierno_volcanico"
+    assert m.clima == "helada"
+    res_isla = m.disparar_desastre_mayor("emergencia_isla")
+    assert res_isla["tipo"] == "emergencia_isla"
+
+    # 2) Visitante de otro plano llega, deja marca y se desplaza
+    vis = m.invocar_visitante_planar("cartografo_cristal")
+    assert len(m.visitantes) == 1
+    assert len(m.marcas_planares) == 1
+    assert vis["arquetipo"] == "cartografo_cristal"
+    snap = m.snapshot()
+    assert len(snap["visitantes"]) == 1
+    assert len(snap["marcas_planares"]) == 1
+    # Avanzar ticks: debe moverse y expirar limpio
+    x0, y0 = m.visitantes[0]["x"], m.visitantes[0]["y"]
+    for _ in range(4):
+        m.tick += 1
+        m._mover_visitantes()
+    assert (m.visitantes[0]["x"], m.visitantes[0]["y"]) != (x0, y0)
+    m.tick = vis["expira_tick"] + 1
+    m._mover_visitantes()
+    assert len(m.visitantes) == 0

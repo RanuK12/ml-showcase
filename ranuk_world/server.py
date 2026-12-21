@@ -166,6 +166,10 @@ class Simulacion:
                 )
             elif accion == "__mutar__":
                 self.mundo.mutar_o_crear_evento(modo=args.get("modo", "auto"))
+            elif accion == "__visitante__":
+                self.mundo.invocar_visitante_planar(arquetipo=str(args.get("arquetipo") or ""))
+            elif accion == "__desastre__":
+                self.mundo.disparar_desastre_mayor(tipo=str(args.get("tipo") or ""))
             elif accion == "__caos__":
                 try:
                     val = float(args.get("valor", 0.5))
@@ -728,6 +732,18 @@ class Handler(BaseHTTPRequestHandler):
             val = body.get("valor", params.get("valor", 0.5))
             ok = SIM.encolar("__caos__", {"valor": val})
             self._json({"ok": ok, "valor": float(val)})
+            return
+
+        if ruta == "/api/world/visitor":
+            arq = str(body.get("arquetipo") or params.get("arquetipo") or "")
+            ok = SIM.encolar("__visitante__", {"arquetipo": arq})
+            self._json({"ok": ok, "arquetipo": arq or "aleatorio"})
+            return
+
+        if ruta == "/api/world/disaster":
+            tipo = str(body.get("tipo") or params.get("tipo") or "")
+            ok = SIM.encolar("__desastre__", {"tipo": tipo})
+            self._json({"ok": ok, "tipo": tipo or "aleatorio"})
             return
 
         if ruta == "/api/world/reset":

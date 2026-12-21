@@ -445,6 +445,10 @@ class Mundo:
         self.lideres: list[dict[str, Any]] = []
         self.leyendas: list[dict[str, Any]] = []
         self.civilizaciones: list[dict[str, Any]] = []
+        self.visitantes: list[dict[str, Any]] = []
+        self.marcas_planares: list[dict[str, Any]] = []
+        self._ultimo_desastre_tick = -999
+        self._ultimo_visitante_tick = -999
         self.clima = "despejado"
         self.clima_hasta = 4
         self._cadena: list[dict[str, Any]] = []
@@ -2415,6 +2419,359 @@ class Mundo:
             self._ev_erosion()
         elif self.clima in ("tormenta", "lluvia") and r < cfg.GEOLOGIA_PROB + cfg.EROSION_PROB + cfg.INUNDACION_PROB:
             self._ev_inundacion()
+        self._pulso_desastre_mayor()
+        self._pulso_visitante_planar()
+        self._mover_visitantes()
+
+    # ---------- Megadesastres, Involución y Transformaciones del Mapa ----------
+
+    def _pulso_desastre_mayor(self) -> None:
+        """Sorpresas naturales y crisis reales: el mundo NO siempre progresa;
+        puede sufrir megadesastres, incendios, tsunamis, meteoritos, inviernos
+        volcánicos, involuciones o emergencia de nuevas islas."""
+        if self.tick % 36 != 0 or self.tick - self._ultimo_desastre_tick < 96:
+            return
+        prob = 0.045 + self.caos * 0.09
+        if self.rng.random() > prob:
+            return
+        self.disparar_desastre_mayor()
+
+    def disparar_desastre_mayor(self, tipo: str = "") -> dict[str, Any]:
+        tipos = [
+            "meteorito", "incendio_forestal", "tsunami",
+            "invierno_volcanico", "emergencia_isla", "floracion_salvaje",
+        ]
+        if tipo not in tipos:
+            tipo = self.rng.choice(tipos)
+        self._ultimo_desastre_tick = self.tick
+        cx, cy = self._foco()
+        resumen = ""
+        titulo = ""
+        color = "#ff5a36"
+        imp = 88
+
+        if tipo == "meteorito":
+            radio = self.rng.randint(3, 5)
+            cambios = []
+            for y in range(max(1, cy - radio), min(cfg.MAP_H - 1, cy + radio + 1)):
+                for x in range(max(1, cx - radio), min(cfg.MAP_W - 1, cx + radio + 1)):
+                    d = math.hypot(x - cx, y - cy)
+                    if d <= 1.8:
+                        cambios.append((x, y, AGUA if self.rng.random() < 0.55 else PIEDRA))
+                    elif d <= radio:
+                        cambios.append((x, y, PIEDRA if d < radio - 1 else ARENA))
+            n = self._aplicar_geo(cambios)
+            caidas = self._destruir_en(cx, cy, radio + 2, self.rng.randint(3, 7), "meteorito")
+            cercanos = self._cerca_de(cx, cy, radio + 1)
+            bajas = 0
+            for a in self.rng.sample(cercanos, min(len(cercanos), max(1, len(cercanos) // 2))) if cercanos else []:
+                a.vivo = False
+                self.muertes += 1
+                self._morir(a)
+                bajas += 1
+            self.recursos["cristal"] = round(self.recursos.get("cristal", 0.0) + 45.0, 1)
+            self.saber_civilizacion = max(0.0, round(self.saber_civilizacion * 0.90, 1))
+            self.estabilidad = max(15.0, round(self.estabilidad - 14.0, 1))
+            self.caos = min(0.98, round(self.caos + 0.08, 3))
+            nombre_crater = f"Cráter del Año {self.anio}"
+            self.lugares.append({"nombre": nombre_crater, "x": cx, "y": cy, "tick": self.tick})
+            titulo = f"☄️ Impacto de meteorito: nace {nombre_crater}"
+            resumen = f"Un meteorito golpea cerca de ({cx},{cy}): remodela {n} casillas, derriba {len(caidas)} obras, deja {bajas} bajas y siembra cristal estelar."
+            color = "#ff6a2b"
+            imp = 92
+
+        elif tipo == "incendio_forestal":
+            bosques = [(x, y) for y in range(1, cfg.MAP_H - 1) for x in range(1, cfg.MAP_W - 1) if self.mapa[y][x] == BOSQUE]
+            if bosques:
+                cx, cy = self.rng.choice(bosques)
+            radio = self.rng.randint(5, 8)
+            cambios = []
+            for y in range(max(1, cy - radio), min(cfg.MAP_H - 1, cy + radio + 1)):
+                for x in range(max(1, cx - radio), min(cfg.MAP_W - 1, cx + radio + 1)):
+                    if (x - cx) ** 2 + (y - cy) ** 2 <= radio * radio and self.mapa[y][x] in (BOSQUE, PASTO) and self.rng.random() < 0.62:
+                        cambios.append((x, y, ARENA))
+            n = self._aplicar_geo(cambios)
+            caidas = self._destruir_en(cx, cy, radio, self.rng.randint(2, 5), "incendio")
+            self.comida = max(15.0, round(self.comida * 0.65, 1))
+            self.clima = "calor"
+            self.clima_hasta = self.tick + 28
+            titulo = f"🔥 Gran incendio forestal arrasa {n} casillas"
+            resumen = f"Un incendio descontrolado calcina bosques y praderas en ({cx},{cy}), convierte {n} casillas en ceniza árida y daña {len(caidas)} estructuras."
+            color = "#ff7b29"
+
+        elif tipo == "tsunami":
+            costas = [
+                (x, y) for y in range(2, cfg.MAP_H - 2) for x in range(2, cfg.MAP_W - 2)
+                if self.mapa[y][x] == ARENA and self._hay_agua(x, y, 1)
+            ]
+            if costas:
+                cx, cy = self.rng.choice(costas)
+            radio = self.rng.randint(4, 6)
+            cambios = []
+            for y in range(max(1, cy - radio), min(cfg.MAP_H - 1, cy + radio + 1)):
+                for x in range(max(1, cx - radio), min(cfg.MAP_W - 1, cx + radio + 1)):
+                    if (x - cx) ** 2 + (y - cy) ** 2 <= radio * radio and self.mapa[y][x] in (ARENA, PASTO) and self.rng.random() < 0.55:
+                        cambios.append((x, y, AGUA))
+                        self.fertilidad[y][x] = min(2.0, round(self.fertilidad[y][x] + 0.35, 2))
+            n = self._aplicar_geo(cambios)
+            caidas = self._destruir_en(cx, cy, radio + 1, self.rng.randint(2, 6), "tsunami")
+            self.clima = "tormenta"
+            self.clima_hasta = self.tick + 24
+            titulo = f"🌊 Tsunami devora la costa ({n} casillas sumergidas)"
+            resumen = f"Una ola colosal barre el litoral en ({cx},{cy}), hunde {n} casillas bajo el mar y derriba {len(caidas)} construcciones."
+            color = "#28b4ff"
+            imp = 90
+
+        elif tipo == "invierno_volcanico":
+            self.clima = "helada"
+            self.clima_hasta = self.tick + 48
+            self.comida = max(12.0, round(self.comida * 0.52, 1))
+            self.estabilidad = max(18.0, round(self.estabilidad - 16.0, 1))
+            self.saber_civilizacion = max(0.0, round(self.saber_civilizacion * 0.82, 1))
+            degradados = 0
+            for e in self.rng.sample(self.edificios, min(14, len(self.edificios))) if self.edificios else []:
+                if getattr(e, "nivel", 1) > 1:
+                    e.nivel -= 1
+                    degradados += 1
+            for a in self.vivos:
+                a.felicidad = max(10.0, a.felicidad - 14.0)
+                a.energia = max(15.0, a.energia - 18.0)
+            # Posible involución real si la sociedad ya estaba frágil
+            invol = ""
+            if self.edad_alcanzada > 1 and self.estabilidad < 42.0 and self.rng.random() < 0.45:
+                self.edad_alcanzada -= 1
+                invol = " La civilización retrocede una era hacia tiempos más duros."
+            titulo = "❄️ Invierno volcánico y retroceso civilizatorio"
+            resumen = f"Ceniza alta oscurece el cielo durante años: caen las cosechas, {degradados} obras se deterioran y se pierde parte del saber acumulado.{invol}"
+            color = "#9ad0ff"
+            imp = 91
+
+        elif tipo == "emergencia_isla":
+            aguas = [
+                (x, y) for y in range(4, cfg.MAP_H - 4) for x in range(4, cfg.MAP_W - 4)
+                if self.mapa[y][x] == AGUA
+            ]
+            if aguas:
+                cx, cy = self.rng.choice(aguas)
+            radio = self.rng.randint(3, 5)
+            cambios = []
+            for y in range(max(2, cy - radio), min(cfg.MAP_H - 2, cy + radio + 1)):
+                for x in range(max(2, cx - radio), min(cfg.MAP_W - 2, cx + radio + 1)):
+                    d = math.hypot(x - cx, y - cy)
+                    if d <= radio:
+                        t_new = MONTANA if d < 1.3 else (PASTO if d < radio * 0.68 else ARENA)
+                        cambios.append((x, y, t_new))
+            n = self._aplicar_geo(cambios)
+            nombre_isla = f"Isla {_nombre(self.rng)}"
+            self.lugares.append({"nombre": nombre_isla, "x": cx, "y": cy, "tick": self.tick})
+            titulo = f"🌋 Emerge tierra nueva del océano: {nombre_isla}"
+            resumen = f"Una fractura tectónica eleva el lecho marino en ({cx},{cy}) creando {n} casillas nuevas de tierra firme y cambiando la geografía del mundo."
+            color = "#e8b856"
+            imp = 89
+
+        else:  # floracion_salvaje
+            radio = self.rng.randint(6, 9)
+            cambios = []
+            for y in range(max(1, cy - radio), min(cfg.MAP_H - 1, cy + radio + 1)):
+                for x in range(max(1, cx - radio), min(cfg.MAP_W - 1, cx + radio + 1)):
+                    if (x - cx) ** 2 + (y - cy) ** 2 <= radio * radio and self.mapa[y][x] in (PIEDRA, ARENA, PASTO) and self.rng.random() < 0.65:
+                        cambios.append((x, y, BOSQUE if self.rng.random() < 0.55 else PASTO))
+                        self.fertilidad[y][x] = 2.0
+            n = self._aplicar_geo(cambios)
+            self.comida = min(900.0, round(self.comida + 85.0, 1))
+            titulo = f"🌿 Floración salvaje transforma {n} casillas"
+            resumen = f"Una oleada botánica impredecible cubre rocas y caminos en ({cx},{cy}), multiplicando bosques y praderas de la noche a la mañana."
+            color = "#3dd9a8"
+            imp = 86
+
+        self._sincronizar_biomas(forzar=True)
+        self.vectores.append(VectorVisual(
+            id=f"des_{self.tick}", tipo="catastrofe", x1=float(cx), y1=float(cy), x2=float(cx), y2=float(cy),
+            color=color, etiqueta=titulo[:28], intensidad=1.6,
+            creado_tick=self.tick, expira_tick=self.tick + 24, estilo="onda",
+        ))
+        self.registrar(
+            "desastre_mayor", resumen, importancia=imp, dominio="geologia",
+            logica="logica" if tipo != "floracion_salvaje" else "extranha",
+            titular=titulo, x=float(cx), y=float(cy),
+        )
+        return {"tipo": tipo, "titulo": titulo, "resumen": resumen, "x": cx, "y": cy}
+
+    # ---------- Visitantes de Otro Plano (Entidades Únicas & Marcas Históricas) ----------
+
+    _ARQUETIPOS_PLANARES = [
+        ("cartografo_cristal", "El Cartógrafo de Cristal", "Plano de los Prismas", "#5ce1ff", "octaedro"),
+        ("sembradora_eter", "La Sembradora de Éter", "Jardín del Velo", "#4cffb3", "loto"),
+        ("devorador_relojes", "El Devorador de Relojes", "Grieta del Tiempo", "#d47aff", "reloj"),
+        ("arquitecto_vacio", "El Arquitecto del Vacío", "Ciudadela Sin Sombra", "#ffd95e", "monolito"),
+        ("heraldo_ceniza", "El Heraldo de la Ceniza", "Horizonte de Brasa", "#ff6854", "corona"),
+        ("bufon_astral", "El Bufón Interdimensional", "Feria del Azar Puro", "#ff74d4", "estrella"),
+    ]
+
+    def _pulso_visitante_planar(self) -> None:
+        if len(self.visitantes) >= 2 or self.tick % 48 != 0:
+            return
+        if self.tick - self._ultimo_visitante_tick < 140:
+            return
+        prob = 0.035 + self.caos * 0.07
+        if self.rng.random() > prob:
+            return
+        self.invocar_visitante_planar()
+
+    def invocar_visitante_planar(self, arquetipo: str = "") -> dict[str, Any]:
+        """Abre una grieta planar: llega un visitante distinto a todos los habitantes,
+        recorre el continente flotando y deja una marca permanente en la civilización."""
+        self._ultimo_visitante_tick = self.tick
+        elegido = next((a for a in self._ARQUETIPOS_PLANARES if a[0] == arquetipo), None)
+        if not elegido:
+            elegido = self.rng.choice(self._ARQUETIPOS_PLANARES)
+        arq_id, titulo_arq, plano, color, forma = elegido
+        nombre_v = f"{_nombre(self.rng)}-{self.rng.choice(['IX', 'Ω', 'V', 'Prime', 'Zero', 'Kael'])}"
+        cx, cy = self._casilla_libre(solo_continente=True)
+        ciudades = self._ciudades_vivas()
+        ciudad_obj = self.rng.choice(ciudades) if ciudades else {"nombre": "el continente", "x": cx, "y": cy}
+        tx, ty = float(ciudad_obj["x"]), float(ciudad_obj["y"])
+
+        # Aplicar su marca única e irrepetible en la sociedad / mapa
+        marca = ""
+        if arq_id == "cartografo_cristal":
+            cambios = []
+            for y in range(max(1, cy - 3), min(cfg.MAP_H - 1, cy + 4)):
+                for x in range(max(1, cx - 3), min(cfg.MAP_W - 1, cx + 4)):
+                    d = math.hypot(x - cx, y - cy)
+                    if d <= 1.7:
+                        cambios.append((x, y, AGUA))
+                    elif d <= 3.1 and self.mapa[y][x] != AGUA:
+                        cambios.append((x, y, PASTO))
+            n = self._aplicar_geo(cambios)
+            self.recursos["cristal"] = round(self.recursos.get("cristal", 0.0) + 60.0, 1)
+            rel_nom = f"Brújula de {nombre_v}"
+            self.reliquias.append(Reliquia(
+                id=f"rel_pl_{self.tick}", nombre=rel_nom, tipo="artefacto",
+                efecto_sobre="conocimiento", signo=1, fuerza=3,
+                origen=f"Visitante {nombre_v} ({plano})",
+                ubicacion=ciudad_obj["nombre"],
+                x=float(tx), y=float(ty), creada_anio=self.anio,
+                rareza="cosmica", color=color,
+            ))
+            marca = f"Talla un lago cristalino ({n} casillas) y entrega la reliquia «{rel_nom}» a {ciudad_obj['nombre']}."
+
+        elif arq_id == "sembradora_eter":
+            cambios = []
+            for y in range(max(1, cy - 5), min(cfg.MAP_H - 1, cy + 6)):
+                for x in range(max(1, cx - 5), min(cfg.MAP_W - 1, cx + 6)):
+                    if (x - cx) ** 2 + (y - cy) ** 2 <= 25 and self.mapa[y][x] in (PIEDRA, ARENA, PASTO):
+                        cambios.append((x, y, BOSQUE if self.rng.random() < 0.65 else PASTO))
+                        self.fertilidad[y][x] = 2.0
+            n = self._aplicar_geo(cambios)
+            esp_nom = f"lumen-{_nombre(self.rng).lower()}"
+            self.acc_crear_criatura(esp_nom, f"Especie traída desde {plano}", "voladora", "felicidad", "sube", 2)
+            marca = f"Hace brotar un bosque etéreo ({n} casillas) e introduce la especie voladora «{esp_nom}»."
+
+        elif arq_id == "devorador_relojes":
+            salto_pos = self.rng.random() < 0.55
+            if salto_pos:
+                self.saber_civilizacion = round(self.saber_civilizacion + 4500.0, 1)
+                self.caos = min(0.95, round(self.caos + 0.14, 3))
+                marca = f"Acelera los relojes de {ciudad_obj['nombre']}: regala +4,500 de saber ancestral a cambio de disparar el caos."
+            else:
+                self.saber_civilizacion = max(0.0, round(self.saber_civilizacion - 3500.0, 1))
+                self.caos = max(0.18, round(self.caos - 0.18, 3))
+                for a in self.vivos:
+                    a.edad = max(1, a.edad - self.rng.randint(2, 6))
+                marca = f"Rebobina el tiempo sobre {ciudad_obj['nombre']}: rejuvenece a toda la población pero borra siglos de archivos."
+
+        elif arq_id == "arquitecto_vacio":
+            ex, ey = int(tx), int(ty)
+            if 0 <= ex < cfg.MAP_W and 0 <= ey < cfg.MAP_H:
+                self.edificios.append(Edificio(MONUMENTO, ex, ey, self.tick, estilo="cristal", ciudad=ciudad_obj["nombre"], nivel=4))
+            for e in [x for x in self.edificios if x.ciudad == ciudad_obj["nombre"] and x.tipo != RUINA][:6]:
+                e.nivel = min(4, getattr(e, "nivel", 1) + 1)
+            self.cultura = min(100.0, round(self.cultura + 18.0, 1))
+            marca = f"Erige un Monolito Astral de nivel 4 en {ciudad_obj['nombre']} y eleva la arquitectura de la ciudad."
+
+        elif arq_id == "heraldo_ceniza":
+            caidas = self._destruir_en(int(tx), int(ty), 6, self.rng.randint(4, 8), "prueba planar")
+            self.estabilidad = max(20.0, round(self.estabilidad - 12.0, 1))
+            for a in self.vivos:
+                a.fe = min(100.0, a.fe + 18.0)
+            marca = f"Pone a prueba a {ciudad_obj['nombre']} reduciendo {len(caidas)} obras a ceniza y templando la fe del continente."
+
+        else:  # bufon_astral
+            self.recursos["oro"] = round(self.recursos.get("oro", 0.0) + 1200.0, 1)
+            for a in self.rng.sample(self.vivos, min(18, len(self.vivos))) if self.vivos else []:
+                a.oficio = self.rng.choice(OFICIOS)
+                a.felicidad = min(100.0, a.felicidad + 20.0)
+                a.recordar(f"Conoció al visitante {nombre_v} llegado de {plano}.")
+            self.mutar_o_crear_evento("mutacion")
+            marca = f"Desata una fiesta interdimensional en {ciudad_obj['nombre']}: intercambia oficios, llueve oro (+1,200) y muta las leyes del azar."
+
+        self._sincronizar_biomas(forzar=True)
+        vis = {
+            "id": f"vis_{self.tick}_{self.rng.randrange(100, 999)}",
+            "nombre": nombre_v,
+            "arquetipo": arq_id,
+            "titulo": titulo_arq,
+            "plano": plano,
+            "color": color,
+            "forma": forma,
+            "x": float(cx), "y": float(cy),
+            "tx": tx, "ty": ty,
+            "creado_tick": self.tick,
+            "expira_tick": self.tick + 72,
+            "marca": marca,
+        }
+        self.visitantes.append(vis)
+        self.marcas_planares.append({
+            "anio": self.anio, "nombre": nombre_v, "titulo": titulo_arq,
+            "arquetipo": arq_id, "plano": plano, "color": color,
+            "marca": marca, "x": cx, "y": cy,
+        })
+        del self.marcas_planares[:-40]
+
+        self.vectores.append(VectorVisual(
+            id=f"pl_{self.tick}", tipo="planar", x1=float(cx), y1=float(cy), x2=tx, y2=ty,
+            color=color, etiqueta=f"🌀 {nombre_v}", intensidad=1.7,
+            creado_tick=self.tick, expira_tick=self.tick + 28, estilo="espiral",
+        ))
+        self.registrar(
+            "visitante_planar",
+            f"🌀 Se abre una grieta desde {plano}: llega {nombre_v} ({titulo_arq}). {marca}",
+            importancia=93, dominio="cosmos", logica="cosmica",
+            titular=f"Visitante de otro plano: {nombre_v} ({titulo_arq})",
+            x=float(cx), y=float(cy),
+        )
+        return vis
+
+    def _mover_visitantes(self) -> None:
+        if not self.visitantes:
+            return
+        activos = []
+        for v in self.visitantes:
+            if self.tick >= v.get("expira_tick", 0):
+                self.registrar(
+                    "visitante_parte",
+                    f"La grieta se cierra: {v['nombre']} ({v['titulo']}) regresa a {v['plano']}, dejando su huella en la historia.",
+                    importancia=74, dominio="cosmos", logica="cosmica",
+                    x=float(v["x"]), y=float(v["y"]),
+                )
+                continue
+            dx, dy = float(v["tx"]) - float(v["x"]), float(v["ty"]) - float(v["y"])
+            d = math.hypot(dx, dy)
+            if d < 1.2:
+                ciudades = self._ciudades_vivas()
+                if ciudades:
+                    c = self.rng.choice(ciudades)
+                    v["tx"], v["ty"] = float(c["x"]), float(c["y"])
+                else:
+                    v["tx"] = float(self.rng.randrange(4, cfg.MAP_W - 4))
+                    v["ty"] = float(self.rng.randrange(4, cfg.MAP_H - 4))
+            else:
+                paso = min(d, 1.45)
+                v["x"] = round(_en_mapa(float(v["x"]) + dx / d * paso, cfg.MAP_W), 2)
+                v["y"] = round(_en_mapa(float(v["y"]) + dy / d * paso, cfg.MAP_H), 2)
+            activos.append(v)
+        self.visitantes = activos
 
     def disparar_geologia(
         self, tipo: str = "", x: float | None = None, y: float | None = None
@@ -3502,6 +3859,8 @@ class Mundo:
             "leyendas": self.leyendas[-8:],
             "civilizaciones": self.civilizaciones[-4:],
             "lideres": self.lideres[-6:],
+            "visitantes": list(self.visitantes),
+            "marcas_planares": self.marcas_planares[-12:],
             "pico_poblacion": self.pico_poblacion,
             "pico_obras": self.pico_obras,
             "tipos_obra": self.tipos_obra,
@@ -3598,6 +3957,10 @@ class Mundo:
             "lideres": self.lideres,
             "leyendas": self.leyendas,
             "civilizaciones": self.civilizaciones,
+            "visitantes": self.visitantes,
+            "marcas_planares": self.marcas_planares,
+            "ultimo_desastre_tick": self._ultimo_desastre_tick,
+            "ultimo_visitante_tick": self._ultimo_visitante_tick,
             "pico_poblacion": self.pico_poblacion,
             "pico_obras": self.pico_obras,
             "presagios": self.presagios,
@@ -3670,6 +4033,10 @@ class Mundo:
         m.lideres = list(d.get("lideres", []))
         m.leyendas = list(d.get("leyendas", []))
         m.civilizaciones = list(d.get("civilizaciones", []))
+        m.visitantes = list(d.get("visitantes", []))
+        m.marcas_planares = list(d.get("marcas_planares", []))
+        m._ultimo_desastre_tick = int(d.get("ultimo_desastre_tick", -999))
+        m._ultimo_visitante_tick = int(d.get("ultimo_visitante_tick", -999))
         m.pico_poblacion = int(d.get("pico_poblacion", 0))
         m.pico_obras = int(d.get("pico_obras", 0))
         m.presagios = list(d.get("presagios", []))
