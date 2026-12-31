@@ -1194,6 +1194,8 @@ class Handler(BaseHTTPRequestHandler):
                 "ambicion": ag.ambicion, "curiosidad": ag.curiosidad,
                 "excentricidad": round(ag.excentricidad, 1), "carisma": ag.carisma,
                 "riqueza": ag.riqueza, "conocimiento": round(ag.conocimiento, 1),
+                "intelecto": round(float(getattr(ag, "intelecto", 48.0)), 1),
+                "nivel_cognitivo": getattr(ag, "nivel_cognitivo", "practico"),
                 "accion": ag.accion, "estado_animo": ag.estado_animo,
                 "pensamiento": ag.pensamiento, "rasgos": ag.rasgos,
                 "leyenda": ag.leyenda, "reliquia": ag.reliquia,

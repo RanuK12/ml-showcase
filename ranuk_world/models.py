@@ -56,6 +56,8 @@ class Agente:
     relaciones: dict[str, dict[str, Any]] = field(default_factory=dict)  # str(id) -> {tipo, peso, nombre}
     memorias: list[str] = field(default_factory=list)
     reliquia: str = ""
+    intelecto: float = 48.0
+    nivel_cognitivo: str = "practico"
 
     def recordar(self, hecho: str) -> None:
         if not hecho:

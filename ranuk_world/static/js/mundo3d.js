@@ -1,11 +1,11 @@
 import * as THREE from './three.module.min.js';
-import { crearGestorObjetos3D } from './v5/world3d/objects3d.js?v=65';
-import { crearGestorFX3D, aplicarEstacion3D } from './v5/world3d/fx3d.js?v=65';
-import { crearLibreriaPBR, construirEntornoIBL } from './v6/pbr_textures.js?v=65';
-import { crearTerrenoEsculpido3D } from './v6/terrain3d.js?v=65';
-import { crearEdificioPBR } from './v6/models3d.js?v=65';
-import { crearGestorEventosFuturos3D } from './v6/future_models3d.js?v=65';
-import { getWind, getWaveHeight, aplicarFlotabilidadBarco, crearMotorParticulasFisicas, crearSistemaResortes, lerpAngle, actualizarLocomocionEntidad } from './v6/physics3d.js?v=65';
+import { crearGestorObjetos3D } from './v5/world3d/objects3d.js?v=66';
+import { crearGestorFX3D, aplicarEstacion3D } from './v5/world3d/fx3d.js?v=66';
+import { crearLibreriaPBR, construirEntornoIBL } from './v6/pbr_textures.js?v=66';
+import { crearTerrenoEsculpido3D } from './v6/terrain3d.js?v=66';
+import { crearEdificioPBR, crearCriaturaPBR } from './v6/models3d.js?v=66';
+import { crearGestorEventosFuturos3D } from './v6/future_models3d.js?v=66';
+import { getWind, getWaveHeight, aplicarFlotabilidadBarco, crearMotorParticulasFisicas, crearSistemaResortes, lerpAngle, actualizarLocomocionEntidad, actualizarVueloFisico } from './v6/physics3d.js?v=66';
 
 // ============================================================
 // Mini-Mundo de Ranukita — Motor 3D PBR + Físicas v6.5 Optimizado
@@ -640,8 +640,8 @@ function enfocarBajoCursor() {
     } else if (ud.tipo === 'agente') {
       html = '<div class="tt-titulo">👤 ' + (d.n || 'Habitante') + (d.j ? ' 👑' : '') + (d.l ? ' ✨' : '') + '</div>' +
         '<div class="tt-dato">Oficio: <b>' + (d.o || '—') + '</b> · Acción: ' + (d.a || 'idle') + '</div>' +
-        '<div class="tt-dato">Rasgo: ' + (d.g || '—') + ' · Facción: ' + (d.f || '—') + '</div>' +
-        '<div class="tt-dato">Energía ' + (d.e || 100) + '%</div>';
+        '<div class="tt-dato">🧠 IQ: <b>' + (d.iq ?? 48) + '</b> (' + (d.cog || 'practico') + ') · Facción: ' + (d.f || '—') + '</div>' +
+        '<div class="tt-dato">Rasgo: ' + (d.g || '—') + ' · Energía ' + (d.e || 100) + '%</div>';
     } else if (ud.tipo === 'criatura') {
       html = '<div class="tt-titulo">🐾 ' + String(d.e || 'criatura').toUpperCase() + '</div>';
     } else if (ud.tipo === 'objeto_mundo') {
@@ -2418,6 +2418,11 @@ function actualizarCriaturasSnapshot() {
 }
 
 function crearCriaturaDetallada(cr) {
+  const spec = (snap && snap.especies && snap.especies[cr.e]) || {};
+  return crearCriaturaPBR(cr, spec, pbrLib, colorHeraldico);
+}
+
+function _crearCriaturaLegacyUnused(cr) {
   const grp = new THREE.Group();
   const spec = (snap && snap.especies && snap.especies[cr.e]) || {};
   const col = COLOR_EFECTO[(spec.efecto || {}).sobre] || colorHeraldico(cr.e);
@@ -2938,7 +2943,7 @@ function actualizarTooltip(e) {
     html = '<div class="tt-titulo">🏛️ ' + ed.t.toUpperCase() + '</div><div class="tt-dato">Tipo: <b>' + ed.t + '</b>' + (ed.s ? ' · ' + ed.s : '') + '</div><div class="tt-dato">Pos (' + ed.x + ', ' + ed.y + ') · Edad ' + edad + ' años</div>';
   } else if (entidad.tipo === 'agente') {
     const a = entidad.data;
-    html = '<div class="tt-titulo">👤 ' + (a.n || 'Habitante') + (a.j ? ' 👑' : '') + (a.l ? ' ✨' : '') + '</div><div class="tt-dato">Oficio: <b>' + (a.o || 'ninguno') + '</b> · ' + (a.a || 'idle') + '</div><div class="tt-dato">Rasgo: ' + (a.g || '—') + ' · Facción: ' + (a.f || '—') + '</div><div class="tt-dato">Energía: ' + (a.e || 100) + '%</div>';
+    html = '<div class="tt-titulo">👤 ' + (a.n || 'Habitante') + (a.j ? ' 👑' : '') + (a.l ? ' ✨' : '') + '</div><div class="tt-dato">Oficio: <b>' + (a.o || 'ninguno') + '</b> · ' + (a.a || 'idle') + '</div><div class="tt-dato">🧠 IQ: <b>' + (a.iq ?? 48) + '</b> (' + (a.cog || 'practico') + ') · Facción: ' + (a.f || '—') + '</div><div class="tt-dato">Rasgo: ' + (a.g || '—') + ' · Energía: ' + (a.e || 100) + '%</div>';
   } else if (entidad.tipo === 'criatura') {
     const cr = entidad.data;
     html = '<div class="tt-titulo">🐾 ' + cr.e.toUpperCase() + '</div><div class="tt-dato">ID: #' + cr.i + '</div>';
@@ -3186,58 +3191,29 @@ function animate(time) {
     gestorFX3D.actualizar(dt, snap?.clima, ancho, alto, spawnParticulaCoC);
   }
 
-  // 5. Movimiento de Criaturas (Nadar / Volar en arcos continuos / Caminar con rebote)
+  // 5. Movimiento de Criaturas (vuelo aerodinámico real, nado y marcha fluida)
   for (const [key, c] of cuerposCriatura) {
     const cr = c.data;
-    const dx = c.targetX - c.x, dy = c.targetY - c.y;
-    const dist = Math.hypot(dx, dy);
-    const baseH = _altura(c.x, c.y);
-
     if (c.mesh.userData.esVolador) {
-      if (dist > 0.15) {
-        const paso = Math.min(dist, 3.1 * dt);
-        c.x += (dx / dist) * paso;
-        c.y += (dy / dist) * paso;
-        c.mesh.rotation.y = Math.atan2(dx, dy);
-        c.mesh.rotation.z = Math.sin(animTime * 2.5 + cr.i) * 0.18;
-      } else {
-        // Nunca se queda estático: planea en círculos elegantes con inclinación bancaria
-        const ang = animTime * 1.15 + cr.i * 1.7;
-        const rx = c.targetX + Math.cos(ang) * 2.2;
-        const ry = c.targetY + Math.sin(ang) * 2.2;
-        const vx = -Math.sin(ang) * 2.2;
-        const vy = Math.cos(ang) * 2.2;
-        c.x += (rx - c.x) * Math.min(1, dt * 2.5);
-        c.y += (ry - c.y) * Math.min(1, dt * 2.5);
-        c.mesh.rotation.y = Math.atan2(vx, vy);
-        c.mesh.rotation.z = 0.28;
-      }
-      c.mesh.position.set(c.x, baseH + 2.2 + Math.sin(animTime * 3.2 + cr.i) * 0.35, c.y);
-      if (c.mesh.userData.alaIzq && c.mesh.userData.alaDer) {
-        const aleteo = Math.sin(animTime * 11.5 + cr.i * 2.1) * 0.65;
-        c.mesh.userData.alaIzq.rotation.z = aleteo;
-        c.mesh.userData.alaDer.rotation.z = -aleteo;
-      }
+      actualizarVueloFisico(c, dt, animTime, _altura, getWind, climaCur, spawnParticulaCoC);
     } else if (c.mesh.userData.esAcuatica) {
-      if (dist > 0.05) {
-        const paso = Math.min(dist, 1.8 * dt);
-        c.x += (dx / dist) * paso;
-        c.y += (dy / dist) * paso;
-        c.mesh.rotation.y = Math.atan2(dx, dy);
+      const st = actualizarLocomocionEntidad(c, c.targetX, c.targetY, 1.9, dt, 0.25);
+      c.mesh.rotation.y = c.yaw;
+      const wh = getWaveHeight(c.x, c.y, animTime, climaCur);
+      c.mesh.position.set(c.x, 0.14 + wh * 0.65, c.y);
+      c.mesh.rotation.z = c.bank + Math.sin(animTime * 4.2 + cr.i) * 0.08;
+      if (c.mesh.userData.colaAcuatica) {
+        c.mesh.userData.colaAcuatica.rotation.y = Math.sin(animTime * (st.moving ? 9.5 : 4.2) + cr.i) * 0.42;
       }
-      c.mesh.position.set(c.x, 0.14 + Math.sin(animTime * 3.2 + cr.i) * 0.045, c.y);
-      c.mesh.rotation.z = Math.sin(animTime * 4.5 + cr.i) * 0.14;
     } else {
-      if (dist > 0.05) {
-        const paso = Math.min(dist, 2.2 * dt);
-        c.x += (dx / dist) * paso;
-        c.y += (dy / dist) * paso;
-        c.paso += paso * 6;
-        c.mesh.rotation.y = Math.atan2(dx, dy);
-      }
-      const s = Math.abs(Math.sin(c.paso || 0));
-      c.mesh.position.set(c.x, baseH + s * 0.10, c.y);
-      c.mesh.scale.set(1 - s * 0.06, 1 + s * 0.10, 1 - s * 0.06);
+      const st = actualizarLocomocionEntidad(c, c.targetX, c.targetY, 2.2, dt, 0.20);
+      c.mesh.rotation.y = c.yaw;
+      c.paso = (c.paso || 0) + (st.moving ? st.paso * 6.0 : dt * 1.2);
+      const baseH = Math.max(0.32, _altura(c.x, c.y));
+      const s = st.moving ? Math.abs(Math.sin(c.paso)) : 0;
+      c.mesh.position.set(c.x, baseH + s * 0.09, c.y);
+      c.mesh.scale.set(1 - s * 0.05, 1 + s * 0.09, 1 - s * 0.05);
+      c.mesh.rotation.z = c.bank;
     }
   }
 

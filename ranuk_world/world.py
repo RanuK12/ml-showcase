@@ -20,6 +20,7 @@ from . import config as cfg
 from . import cronica
 from . import mapgen
 from .sim import beings as _beings
+from .sim import cognition as _cognition
 from .sim import ecology as _ecology
 from .sim import politics as _politics
 from .sim import society as _society
@@ -388,6 +389,8 @@ class Mundo:
         # Historial de pulso vital (para calcular el RSI civilizatorio 0..100)
         self._pulso_rsi: list[float] = []
         self.rsi = 50.0
+        self.intelecto_medio = 48.0
+        self.perfil_cognitivo = "Pragmática"
 
         # --- Economía, Cultura, Caos y Entropía ---
         self.comida = 48.0
@@ -826,6 +829,7 @@ class Mundo:
         faccion: str | None = None,
         linaje: str | None = None,
         ciudad: str = "",
+        padre_iq: float | None = None,
     ) -> Agente:
         rasgos = []
         for _ in range(2):
@@ -852,6 +856,7 @@ class Mundo:
             rasgos=rasgos,
         )
         a.leyenda = cronica.sortear_leyenda(self.rng) or ""
+        _cognition.inicializar_intelecto_agente(a, self.rng, padre_iq=padre_iq)
         self.next_id += 1
         self.agentes.append(a)
         if a.leyenda:
@@ -1630,6 +1635,8 @@ class Mundo:
             a.conocimiento += 0.08
 
         a.conocimiento += 0.008
+        mult_iq = 0.78 + (float(getattr(a, "intelecto", 48.0)) / 100.0) * 0.48
+        comida *= mult_iq
         # Actualizar estado de ánimo para vectores/inspector
         if a.excentricidad > 68 and self.rng.random() < 0.2:
             a.estado_animo = "delirante"
@@ -1946,6 +1953,7 @@ class Mundo:
             hijo = self._nacer(
                 int(madre.x), int(madre.y),
                 faccion=madre.faccion, linaje=linaje, ciudad=madre.ciudad,
+                padre_iq=float(getattr(madre, "intelecto", 48.0)),
             )
             if fundo_casa:
                 hijo.recordar(f"Funda la casa {linaje}, rama nacida de {madre.linaje}.")
@@ -3757,6 +3765,7 @@ class Mundo:
         self._sincronizar_biomas()
         _wobj.asegurar_y_mover_objetos(self)
         _society.pulso_interacciones(self)
+        _cognition.pulso_cognicion(self)
         _beings.pulso_ecosistema_seres(self)
         if self.tick % 12 == 0:
             _politics.enriquecer_ciudades(self)
@@ -3818,6 +3827,8 @@ class Mundo:
             "tier_era": self.tier_era,
             "rsi": round(float(getattr(self, "rsi", 50.0)), 1),
             "estado_rsi": self.estado_rsi,
+            "intelecto_medio": round(float(getattr(self, "intelecto_medio", 48.0)), 1),
+            "perfil_cognitivo": str(getattr(self, "perfil_cognitivo", "Pragmática")),
             "determinista": self.determinista,
             "arquetipo_mapa": self.arquetipo_mapa,
             "poblacion": len(self.vivos),
@@ -3893,7 +3904,7 @@ class Mundo:
             "fenomenos": self.fenomenos,
             "especies": self.especies,
             "criaturas": [
-                {"i": c.id, "e": c.especie, "x": round(c.x, 2), "y": round(c.y, 2), "tx": round(c.tx, 2), "ty": round(c.ty, 2)}
+                {"i": c.id, "e": c.especie, "x": round(c.x, 2), "y": round(c.y, 2), "tx": round(c.tx, 2), "ty": round(c.ty, 2), "mut": getattr(c, "mutacion", "")}
                 for c in self.criaturas if c.vivo
             ],
             "agentes": [
@@ -3904,6 +3915,8 @@ class Mundo:
                     "o": a.oficio, "f": a.faccion, "e": round(a.energia),
                     "sa": round(a.salud), "fe": round(a.fe), "fl": round(a.felicidad),
                     "ed": a.edad, "ex": round(a.excentricidad), "rq": round(a.riqueza, 1),
+                    "iq": round(float(getattr(a, "intelecto", 48.0)), 1),
+                    "cog": getattr(a, "nivel_cognitivo", "practico"),
                     "a": a.accion, "an": a.estado_animo, "p": a.pensamiento,
                     "l": a.leyenda, "j": a.id == self.lider_id,
                     "c": a.tono, "g": a.rasgo, "gs": a.rasgos,
@@ -4104,6 +4117,13 @@ class Mundo:
         m.vectores = [desde_dict(VectorVisual, v) for v in d.get("vectores", [])]
         m.criaturas = [desde_dict(Criatura, c) for c in d.get("criaturas", [])]
         m.agentes = [desde_dict(Agente, a) for a in d.get("agentes", [])]
+        for ag in m.agentes:
+            if ag.intelecto == 48.0 and ag.edad > 5 and ag.nivel_cognitivo == "practico":
+                _cognition.inicializar_intelecto_agente(ag, m.rng)
+        m.intelecto_medio = round(
+            sum(a.intelecto for a in m.vivos) / max(1, len(m.vivos)), 1
+        ) if m.vivos else 48.0
+        m.perfil_cognitivo = _cognition.perfil_civilizacion(m.intelecto_medio, m.caos)
         m.edificios = [desde_dict(Edificio, e) for e in d.get("edificios", [])]
         m._cadena = list(d.get("cadena", []))
         m._proximo_mutacion_tick = int(d.get("proximo_mutacion_tick", m.tick + cfg.EVENTO_MUTAR_CADA))

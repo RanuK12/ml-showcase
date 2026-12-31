@@ -304,3 +304,72 @@ def test_server_endpoints_backup_now_y_tg_menu():
             httpd.shutdown()
             sim.parar()
             httpd.server_close()
+
+
+def test_evolucion_cognitiva_sube_y_regresa():
+    from ranuk_world.sim import cognition
+    from ranuk_world.models import Edificio
+
+    assert cognition.clasificar_intelecto(18) == "instintivo"
+    assert cognition.clasificar_intelecto(38) == "ingenuo"
+    assert cognition.clasificar_intelecto(55) == "practico"
+    assert cognition.clasificar_intelecto(78) == "erudito"
+    assert cognition.clasificar_intelecto(92, excentricidad=30) == "visionario"
+    assert cognition.clasificar_intelecto(92, excentricidad=75) == "genio_excentrico"
+
+    m = Mundo(semilla=71)
+    assert len(m.vivos) >= 2
+    # Herencia con variación genética
+    hijos_iq = {cognition.inicializar_intelecto_agente(m.vivos[0], m.rng, padre_iq=70.0) for _ in range(8)}
+    assert len(hijos_iq) >= 3
+
+    # Evolución hacia ARRIBA cerca de biblioteca y con calma
+    a = m.vivos[0]
+    a.intelecto = 50.0
+    a.accion = "estudiar"
+    m.caos = 0.25
+    m.estabilidad = 88.0
+    m.edificios.append(Edificio(tipo="biblioteca", x=int(a.x), y=int(a.y), tick=1))
+    iq_ini = a.intelecto
+    for k in range(1, 20):
+        m.tick = k * 6
+        cognition.pulso_cognicion(m)
+    assert a.intelecto > iq_ini
+    assert m.perfil_cognitivo in ("Visionaria", "Ilustrada", "Pragmática", "Supersticiosa", "Instintiva")
+
+    # Regresión hacia ABAJO bajo caos extremo y hambruna
+    m.caos = 0.95
+    m._en_hambruna = True
+    a.accion = "descansar"
+    a.energia = 15.0
+    a.felicidad = 18.0
+    a.x, a.y = 0.5, 0.5
+    m.edificios = [e for e in m.edificios if e.tipo != "biblioteca"]
+    iq_pico = a.intelecto
+    for k in range(21, 40):
+        m.tick = k * 6
+        cognition.pulso_cognicion(m)
+    assert a.intelecto < iq_pico
+
+
+def test_creacion_continua_fauna_y_objetos():
+    m = Mundo(semilla=88)
+    especies_antes = set(m.especies.keys())
+    # Forzar pulso de especiación eterna en tick múltiplo de 120
+    creada = False
+    for k in range(1, 16):
+        m.tick = k * 120
+        beings.pulso_ecosistema_seres(m)
+        if len(m.especies) > len(especies_antes) or any(e.startswith(("fénix", "ciervo", "garza", "dragón", "zorro", "manta", "búho", "grifo")) for e in m.especies):
+            creada = True
+            break
+    assert creada
+
+    # Renovación continua de objetos en tick múltiplo de 96
+    world_objects.asegurar_y_mover_objetos(m)
+    objs_ini = len(m.objetos_mundo)
+    assert objs_ini >= 6
+    for k in range(1, 10):
+        m.tick = k * 96
+        world_objects.asegurar_y_mover_objetos(m)
+    assert len(m.objetos_mundo) >= objs_ini

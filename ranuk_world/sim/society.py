@@ -158,12 +158,23 @@ def pulso_interacciones(mundo: Any) -> None:
             else:
                 a.felicidad = min(100.0, a.felicidad + 2.5)
                 b.felicidad = min(100.0, b.felicidad + 2.5)
-                # Intercambio leve de saber
+                # Intercambio de saber + mentoría o contagio de supersticiones
                 saber_comp = 0.04 * abs(a.conocimiento - b.conocimiento)
                 if a.conocimiento > b.conocimiento:
                     b.conocimiento = round(b.conocimiento + min(8.0, saber_comp), 1)
                 else:
                     a.conocimiento = round(a.conocimiento + min(8.0, saber_comp), 1)
+                iqa = float(getattr(a, "intelecto", 48.0))
+                iqb = float(getattr(b, "intelecto", 48.0))
+                if iqa - iqb >= 18.0:
+                    b.intelecto = min(99.0, round(iqb + 1.2, 1))
+                elif iqb - iqa >= 18.0:
+                    a.intelecto = min(99.0, round(iqa + 1.2, 1))
+                elif iqa < 34.0 and iqb < 34.0:
+                    a.excentricidad = min(100.0, round(a.excentricidad + 2.0, 1))
+                    b.excentricidad = min(100.0, round(b.excentricidad + 2.0, 1))
+                    a.intelecto = max(8.0, round(iqa - 0.4, 1))
+                    b.intelecto = max(8.0, round(iqb - 0.4, 1))
                 _registrar_vinculo(a, b, "amigo", 6)
                 _emitir_interaccion(
                     mundo, "charla", a.x, a.y, b.x, b.y, a.nombre, b.nombre,

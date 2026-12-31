@@ -179,14 +179,41 @@ def asegurar_y_mover_objetos(mundo: Any) -> None:
         ("geiser_termal", 2),
         ("campamento_nomada", 1),
     ]
-    if len(mundo.objetos_mundo) < 12:
+    if len(mundo.objetos_mundo) < 14:
         for tipo, minimo in objetivos:
-            while conteos.get(tipo, 0) < minimo and len(mundo.objetos_mundo) < 12:
+            while conteos.get(tipo, 0) < minimo and len(mundo.objetos_mundo) < 14:
                 nuevo = _spawn_objeto(mundo, tipo)
                 if not nuevo:
                     break
                 mundo.objetos_mundo.append(nuevo)
                 conteos[tipo] = conteos.get(tipo, 0) + 1
+
+    # Descubrimientos y renovación eterna de objetos (campamentos, globos, cráteres)
+    if mundo.tick > 0 and mundo.tick % 96 == 0 and mundo.rng.random() < 0.65:
+        if len(mundo.objetos_mundo) >= 14:
+            # Retirar el objeto no-cráter más antiguo para hacer lugar a novedades
+            renovable = next((o for o in mundo.objetos_mundo if o.get("tipo") == "campamento_nomada"), None)
+            if renovable:
+                mundo.objetos_mundo.remove(renovable)
+        if len(mundo.objetos_mundo) < 14:
+            roll = mundo.rng.random()
+            if roll < 0.40:
+                tx, ty = _elegir_tierra(mundo)
+                nuevo = crear_crater_explorable(mundo, tx, ty, f"Anomalía del Año {mundo.anio}")
+            elif roll < 0.72:
+                nuevo = _spawn_objeto(mundo, "campamento_nomada")
+            else:
+                nuevo = _spawn_objeto(mundo, "globo_aerostatico")
+            if nuevo:
+                if nuevo not in mundo.objetos_mundo:
+                    mundo.objetos_mundo.append(nuevo)
+                mundo.registrar(
+                    "objeto_nuevo",
+                    f"Aparece un nuevo hallazgo en el mapa: «{nuevo['nombre']}» ({nuevo['carga']}).",
+                    importancia=60, dominio="historia", logica="logica",
+                    titular=f"Hallazgo: {nuevo['nombre']}",
+                    x=float(nuevo["x"]), y=float(nuevo["y"]),
+                )
 
     # Mover y aplicar efectos
     vivos = mundo.vivos

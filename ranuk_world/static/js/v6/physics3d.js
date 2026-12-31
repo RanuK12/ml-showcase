@@ -59,6 +59,121 @@ export function actualizarLocomocionEntidad(c, destX, destY, maxVel, dt, bankFac
   return { dist, paso, vel: velAct, moving: velAct > 0.12 };
 }
 
+/**
+ * Física aerodinámica realista para Fénix, pegasos, garzas y demás criaturas voladoras.
+ * Elimina el bug de histéresis/volteos: el ave siempre vuela en arcos continuos con:
+ * - Velocidad 3D con inercia y viento
+ * - Órbita suave alrededor de (targetX, targetY)
+ * - Pitch de morro según ascenso/descenso + banking real en curvas
+ * - Ciclo realista aleteo→planeo en alas de 2 segmentos y estela de brasas para el Fénix
+ */
+export function actualizarVueloFisico(c, dt, animTime, alturaFn, windFn = getWind, clima = 'despejado', spawnParticula = null) {
+  const cr = c.data || { i: 0 };
+  const idx = Number(cr.i) || 0;
+  if (c.alt === undefined) {
+    c.alt = Math.max(alturaFn(c.x, c.y) + 2.8, 3.8);
+    c.vx = 0; c.vy = 0; c.vz = 0;
+    c.yaw = 0; c.pitch = 0; c.bank = 0;
+    c.orbitPh = (idx * 1.73) % (Math.PI * 2);
+    c.flapPh = (idx * 2.11) % (Math.PI * 2);
+    c.emberAcc = 0;
+  }
+
+  // Punto objetivo orbitando suavemente sobre (targetX, targetY) — nunca se detiene ni tirita
+  const rad = 2.6 + (idx % 3) * 0.85;
+  const omega = 0.52 + (idx % 4) * 0.08;
+  c.orbitPh += omega * dt;
+  const tx = (c.targetX ?? c.x) + Math.cos(c.orbitPh) * rad;
+  const tz = (c.targetY ?? c.y) + Math.sin(c.orbitPh * 0.88) * (rad * 0.82);
+
+  const w = windFn(c.x, c.y, animTime, clima);
+  const dx = tx - c.x;
+  const dz = tz - c.y;
+  const dH = Math.hypot(dx, dz) || 1;
+  const cruiseSpd = c.mesh?.userData?.esFenix ? 3.55 : 2.95;
+  const desSpd = Math.min(cruiseSpd * 1.35, Math.max(1.85, dH * 0.85));
+
+  const tvx = (dx / dH) * desSpd + w.wx * 0.22;
+  const tvz = (dz / dH) * desSpd + w.wz * 0.22;
+  const steerK = Math.min(1, dt * 2.4);
+  c.vx += (tvx - c.vx) * steerK;
+  c.vz += (tvz - c.vz) * steerK;
+
+  c.x += c.vx * dt;
+  c.y += c.vz * dt;
+
+  // Ciclo natural: ráfaga de aleteo → planeo suave
+  const ciclo = Math.sin(animTime * 0.65 + idx * 1.3);
+  const planeando = ciclo > 0.35;
+  const flapFreq = planeando ? 2.1 : 8.2;
+  c.flapPh += flapFreq * dt;
+  const flapRaw = Math.sin(c.flapPh);
+  const flapAmp = planeando ? 0.14 : 0.62;
+  const flapAngle = planeando ? 0.12 + flapRaw * 0.08 : flapRaw * flapAmp + 0.08;
+
+  // Altitud con inercia + térmica + leve empuje al bajar las alas
+  const groundH = alturaFn(c.x, c.y);
+  const baseCruise = c.mesh?.userData?.esFenix ? 4.4 : 3.4;
+  const termica = Math.sin(animTime * 0.9 + idx * 1.9) * 0.55;
+  const targetAlt = Math.max(groundH + 2.5, baseCruise + termica + (idx % 3) * 0.45);
+  const tvy = (targetAlt - c.alt) * 1.6 + (planeando ? -0.04 : -flapRaw * 0.16);
+  c.vy += (tvy - c.vy) * Math.min(1, dt * 3.0);
+  c.alt += c.vy * dt;
+  c.alt = Math.max(groundH + 1.9, c.alt);
+
+  // Orientación 3D fluida: yaw hacia adelante (+Z), pitch aerodinámico y banking en giros
+  const horizSpd = Math.hypot(c.vx, c.vz);
+  if (horizSpd > 0.1) {
+    const yawTarget = Math.atan2(c.vx, c.vz);
+    const prevYaw = c.yaw;
+    c.yaw = lerpAngle(c.yaw, yawTarget, Math.min(1, dt * 5.2));
+    let dyaw = c.yaw - prevYaw;
+    if (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    const turnRate = dt > 0.001 ? dyaw / dt : 0;
+    const targetBank = Math.max(-0.58, Math.min(0.58, -turnRate * 0.34));
+    c.bank += (targetBank - c.bank) * Math.min(1, dt * 5.5);
+  }
+  const targetPitch = Math.max(-0.38, Math.min(0.38, -Math.atan2(c.vy, Math.max(0.8, horizSpd)) * 0.85));
+  c.pitch += (targetPitch - c.pitch) * Math.min(1, dt * 4.5);
+
+  const m = c.mesh;
+  m.position.set(c.x, c.alt, c.y);
+  m.rotation.order = 'YXZ';
+  m.rotation.y = c.yaw;
+  m.rotation.x = c.pitch;
+  m.rotation.z = c.bank;
+
+  // Alas articuladas de 2 segmentos con desfase elástico en las puntas
+  const tipLag = Math.sin(c.flapPh - 0.75) * (planeando ? 0.06 : 0.42);
+  if (m.userData.alaIzq && m.userData.alaDer) {
+    m.userData.alaIzq.rotation.z = flapAngle;
+    m.userData.alaDer.rotation.z = -flapAngle;
+  }
+  if (m.userData.puntaIzq && m.userData.puntaDer) {
+    m.userData.puntaIzq.rotation.z = tipLag;
+    m.userData.puntaDer.rotation.z = -tipLag;
+  }
+  if (m.userData.colaPlumas) {
+    m.userData.colaPlumas.rotation.x = Math.sin(animTime * 4.5 + idx) * 0.14 - c.pitch * 0.5;
+    m.userData.colaPlumas.rotation.y = -c.bank * 0.35;
+  }
+
+  // Estela de brasas y humo suave exclusiva del Fénix
+  if (m.userData.esFenix && spawnParticula) {
+    c.emberAcc += dt;
+    if (c.emberAcc >= 0.11) {
+      c.emberAcc = 0;
+      const bx = c.x - Math.sin(c.yaw) * 0.58;
+      const bz = c.y - Math.cos(c.yaw) * 0.58;
+      spawnParticula(bx, c.alt - 0.06, bz, 'chispa');
+      if (Math.random() < 0.38) {
+        spawnParticula(bx, c.alt, bz, 'humo');
+      }
+    }
+  }
+}
+
 export function getWind(x, z, t, clima = 'despejado') {
   const baseAmp = clima === 'tormenta' ? 2.6 : clima === 'viento' ? 1.9 : clima === 'lluvia' ? 1.15 : 0.65;
   const phase = t * 0.28 + x * 0.045 + z * 0.035;

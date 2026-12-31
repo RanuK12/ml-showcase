@@ -345,3 +345,137 @@ export function crearEdificioPBR(e, saber, pbr, colorHeraldicoFn, hashFn, hashIn
   });
   return grp;
 }
+
+/**
+ * Criaturas 3D PBR esculpidas y correctamente orientadas hacia +Z:
+ * - Fénix: cuerpo aerodinámico, cresta dorada, alas articuladas de 2 segmentos y cola de 3 plumas ígneas
+ * - Voladoras (pegaso, garza, dragón): alas de 2 segmentos + cola
+ * - Acuáticas: aleta dorsal y cola articulada
+ * - Terrestres: cuadrúpedo sólido + halo dorado si es bestia mítica
+ */
+export function crearCriaturaPBR(cr, spec, pbr, colorHeraldicoFn) {
+  const grp = new THREE.Group();
+  const s = spec || {};
+  const nombre = (cr.e || '').toLowerCase();
+  const esAcuatica = s.conducta === 'acuatica' || !!s.acuatica;
+  const esFenix = /fénix|fenix|phoenix/.test(nombre);
+  const esVolador = esFenix || s.conducta === 'voladora' || !!s.voladora
+    || /dragón|dragon|águila|aguila|pájaro|pajaro|garza|silfo|pegaso|espíritu|espiritu/.test(nombre);
+  const esMitica = cr.mut === 'mitica';
+
+  let col = colorHeraldicoFn(cr.e || 'bestia');
+  let colSec = 0xffd24d;
+  if (esFenix) {
+    if (/sombra|noche|ceniza/.test(nombre)) { col = 0xa855f7; colSec = 0xff9b42; }
+    else if (/ra[ií]z|bosque|selva|verde/.test(nombre)) { col = 0xef6c2c; colSec = 0xffe066; }
+    else { col = 0xff4518; colSec = 0xffd242; }
+  }
+
+  const matPri = pbr
+    ? pbr.obtenerMaterialTintado(esFenix ? 'forgeGlow' : 'timberPlaster', col, {
+        emissive: esFenix ? col : 0x000000,
+        emissiveIntensity: esFenix ? 0.55 : 0,
+        roughness: esFenix ? 0.42 : 0.72,
+      })
+    : new THREE.MeshLambertMaterial({ color: col });
+  const matSec = pbr
+    ? pbr.obtenerMaterialTintado('roofGold', colSec, {
+        emissive: esFenix ? colSec : (esMitica ? 0xffaa00 : 0x000000),
+        emissiveIntensity: esFenix ? 0.75 : (esMitica ? 0.45 : 0),
+        roughness: 0.35,
+      })
+    : new THREE.MeshLambertMaterial({ color: colSec });
+
+  grp.userData = { tipo: 'criatura', data: cr, esVolador, esAcuatica, esFenix, esMitica };
+
+  if (esAcuatica) {
+    const cuerpo = _mesh(_cone(0.18, 0.62, 7), matPri, 0, 0.14, 0.04, false, false);
+    cuerpo.rotation.x = Math.PI / 2;
+    const dorsal = _mesh(_cone(0.08, 0.24, 4), matSec, 0, 0.28, -0.02, false, false);
+    const cola = new THREE.Group();
+    cola.position.set(0, 0.14, -0.26);
+    const aletaC = _mesh(_cone(0.16, 0.26, 3), matSec, 0, 0, -0.10, false, false);
+    aletaC.rotation.x = -Math.PI / 2;
+    aletaC.scale.set(0.32, 1, 1);
+    cola.add(aletaC);
+    grp.add(cuerpo, dorsal, cola);
+    grp.userData.colaAcuatica = cola;
+  } else if (esVolador) {
+    const escalaAve = esFenix ? 1.32 : 1.0;
+    // Cuerpo aerodinámico orientado hacia +Z (pecho adelante, se afina atrás)
+    const torso = _mesh(_geo('cr:torso', () => new THREE.SphereGeometry(0.18, 8, 6)), matPri, 0, 0, 0, esFenix, false);
+    torso.scale.set(0.88, 0.78, 1.65);
+
+    const cuello = _mesh(_cyl(0.075, 0.105, 0.26, 6), matPri, 0, 0.10, 0.24, false, false);
+    cuello.rotation.x = Math.PI / 3;
+    const cabeza = _mesh(_geo('cr:head', () => new THREE.SphereGeometry(0.105, 7, 6)), matSec, 0, 0.17, 0.36, false, false);
+    const pico = _mesh(_cone(0.04, 0.15, 4), pbr ? pbr.materials.roofGold : matSec, 0, 0.15, 0.49, false, false);
+    pico.rotation.x = Math.PI / 2;
+    grp.add(torso, cuello, cabeza, pico);
+
+    if (esFenix) {
+      // Cresta luminosa de fuego en la cabeza
+      const cresta = _mesh(_cone(0.055, 0.24, 4), matSec, 0, 0.29, 0.31, false, false);
+      cresta.rotation.x = -0.65;
+      grp.add(cresta);
+    }
+
+    // Alas articuladas de 2 segmentos (hombro → ala interna → punta externa flexible)
+    const mkAla = (lado) => {
+      const piv = new THREE.Group();
+      piv.position.set(lado * 0.14, 0.06, 0.04);
+      const inner = _mesh(_box(0.42, 0.04, 0.28), matPri, lado * 0.21, 0, -0.02, false, false);
+      const puntaPiv = new THREE.Group();
+      puntaPiv.position.set(lado * 0.40, 0, -0.04);
+      const outer = _mesh(_box(0.40, 0.03, 0.20), matSec, lado * 0.20, 0, -0.06, false, false);
+      outer.rotation.y = -lado * 0.24;
+      puntaPiv.add(outer);
+      piv.add(inner, puntaPiv);
+      return { piv, puntaPiv };
+    };
+    const alaI = mkAla(-1);
+    const alaD = mkAla(1);
+    grp.add(alaI.piv, alaD.piv);
+    grp.userData.alaIzq = alaI.piv;
+    grp.userData.alaDer = alaD.piv;
+    grp.userData.puntaIzq = alaI.puntaPiv;
+    grp.userData.puntaDer = alaD.puntaPiv;
+
+    // Cola larga de 3 plumas ígneas para el Fénix (o cola estándar para otras aves)
+    const colaGrp = new THREE.Group();
+    colaGrp.position.set(0, 0.02, -0.26);
+    const numPlumas = esFenix ? 3 : 1;
+    for (let i = 0; i < numPlumas; i++) {
+      const off = numPlumas === 1 ? 0 : (i - 1) * 0.11;
+      const len = esFenix ? (i === 1 ? 0.72 : 0.54) : 0.34;
+      const pluma = _mesh(_cone(esFenix ? 0.06 : 0.09, len, 4), i === 1 ? matSec : matPri, off, 0, -len * 0.5, false, false);
+      pluma.rotation.x = -Math.PI / 2;
+      pluma.rotation.z = off * 1.4;
+      colaGrp.add(pluma);
+    }
+    grp.add(colaGrp);
+    grp.userData.colaPlumas = colaGrp;
+    grp.scale.setScalar(escalaAve);
+  } else {
+    // Cuadrúpedo terrestre sólido orientado hacia +Z
+    const cuerpo = _mesh(_box(0.28, 0.24, 0.42), matPri, 0, 0.26, 0, false, false);
+    const cabeza = _mesh(_box(0.20, 0.18, 0.22), matPri, 0, 0.38, 0.24, false, false);
+    const cuerno = _mesh(_cone(0.055, 0.22, 4), matSec, 0, 0.54, 0.24, false, false);
+    const matPata = pbr ? pbr.materials.darkIron : matPri;
+    for (const [px, pz] of [[-0.10, -0.14], [0.10, -0.14], [-0.10, 0.14], [0.10, 0.14]]) {
+      grp.add(_mesh(_box(0.07, 0.20, 0.07), matPata, px, 0.10, pz, false, false));
+    }
+    grp.add(cuerpo, cabeza, cuerno);
+  }
+
+  if (esMitica) {
+    const aura = _mesh(_torus(0.48, 0.032, 6, 18), matSec, 0, 0.12, 0, false, false);
+    aura.rotation.x = Math.PI / 2;
+    grp.add(aura);
+  }
+
+  grp.traverse((n) => {
+    if (n !== grp) n.userData = Object.assign(n.userData || {}, { tipo: 'criatura', data: cr });
+  });
+  return grp;
+}

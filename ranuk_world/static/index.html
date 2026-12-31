@@ -1008,7 +1008,7 @@ window.cambiarVista = async (vista) => {
     try {
       if (!mod3D) {
         mostrarToast('Cargando motor 3D PBR v6.0...');
-        mod3D = await import('/js/mundo3d.js?v=65');
+        mod3D = await import('/js/mundo3d.js?v=66');
         mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
           externo: true,
           x: cx,
