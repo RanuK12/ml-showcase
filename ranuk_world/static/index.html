@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>Mundo Ranuk v4.2 — Simulación Viva No-Determinista</title>
+<title>Mundo Ranuk v5.0 — Simulación Viva No-Determinista</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
@@ -598,10 +598,40 @@
       <div style="font-size:10px;color:var(--dim);margin-top:6px">Categorías habilitadas:</div>
       <div class="cat-chips" id="tg-cats"></div>
       <div class="btn-grid" style="margin-top:10px">
-        <button class="action-btn" style="border-color:rgba(42,171,238,0.5)" onclick="enviarTelegram('parte')">📨 Enviar Parte Ahora</button>
+        <button class="action-btn" style="border-color:rgba(42,171,238,0.5)" onclick="enviarTelegram('parte')">📨 Boletín Siglo</button>
         <button class="action-btn" onclick="enviarTelegram('test')">🔔 Probar Alerta</button>
       </div>
+      <div style="font-size:10px;color:#7bd2ff;font-weight:700;margin-top:9px;text-transform:uppercase;letter-spacing:.06em">Crónica Milenaria v5</div>
+      <div class="btn-grid" style="margin-top:4px">
+        <button class="action-btn ia" onclick="enviarTelegram('dossier')">📖 Dossier Total</button>
+        <button class="action-btn" onclick="enviarTelegram('milenio')">🔥 Últ. 1000 años</button>
+        <button class="action-btn" onclick="enviarTelegram('linea_tiempo')">🕰 Línea Tiempo</button>
+        <button class="action-btn" onclick="enviarTelegram('autoridad')">👑 Autoridad</button>
+        <button class="action-btn" onclick="enviarTelegram('lugares')">🗺 Por Lugar</button>
+        <button class="action-btn" onclick="previsualizarTG()">👁 Vista Previa</button>
+      </div>
+      <div style="display:flex;gap:5px;margin-top:5px">
+        <select id="tg-preview-sel" class="ui-sel" style="flex:1">
+          <option value="milenio">Últimos 1,000 años</option>
+          <option value="linea_tiempo">Línea de Tiempo Total</option>
+          <option value="autoridad">Máxima Autoridad Actual</option>
+          <option value="lugares">Qué pasa en cada lugar</option>
+        </select>
+      </div>
+      <div id="tg-preview" style="display:none;margin-top:7px;padding:8px 10px;border-radius:8px;background:rgba(10,16,28,0.92);border:1px solid rgba(100,200,240,0.3);font-size:11px;line-height:1.48;max-height:220px;overflow-y:auto;white-space:pre-line;color:#dbe8f8"></div>
       <div id="tg-feedback" style="font-size:10.5px;color:var(--verde);margin-top:6px;min-height:14px"></div>
+    </div>
+
+    <div class="card" style="border-color:rgba(100,200,240,0.35)">
+      <div class="sec-title" style="color:#9fe7ff;margin-top:0">
+        <span>📱 Telegram Mini App</span>
+        <span id="wa-badge" class="badge badge-logica">—</span>
+      </div>
+      <div id="wa-info" style="font-size:11px;color:var(--dim);margin-bottom:7px">Comprobando túnel HTTPS...</div>
+      <div class="btn-grid">
+        <a class="action-btn ia" href="/miniapp" target="_blank" style="text-align:center;text-decoration:none">📱 Abrir Mini App</a>
+        <button class="action-btn" id="btn-wa-tunnel" onclick="toggleTunnelWebApp()">🌐 Activar Túnel</button>
+      </div>
     </div>
 
     <div class="sec-title"><span>Historial de Despachos a Telegram</span><span id="tg-count">0</span></div>
@@ -702,6 +732,15 @@
     <div class="layer-row"><span>💬 Micro-pensamientos (al acercar)</span><input type="checkbox" checked onchange="motor.setCapa('pensamientos', this.checked)"></div>
     <div class="layer-row"><span>🌦 Atmósfera, viento, aurora y noche</span><input type="checkbox" checked onchange="motor.setCapa('atmosfera', this.checked)"></div>
 
+    <div class="card" style="margin-top:8px;border-color:rgba(61,217,168,0.35)">
+      <div class="sec-title" style="color:var(--verde)"><span>💾 Backup Portable & Migración</span></div>
+      <div style="font-size:11px;color:var(--dim);margin-bottom:7px" id="backup-info">Guarda todo el mundo, capítulos, biografías y aprendizaje en un solo archivo portátil.</div>
+      <div class="btn-grid">
+        <a class="action-btn" href="/api/backup/export" style="text-align:center;text-decoration:none;border-color:rgba(61,217,168,0.45)">⬇ Exportar Mundo</a>
+        <label class="action-btn" style="text-align:center;cursor:pointer">⬆ Importar<input type="file" accept=".gz,.json" style="display:none" onchange="importarBackup(this)"></label>
+      </div>
+    </div>
+
     <div class="card" style="margin-top:8px;border-color:rgba(240,94,104,0.35)">
       <div class="sec-title" style="color:var(--rojo)"><span>Reiniciar Simulación</span></div>
       <div style="font-size:11px;color:var(--dim);margin-bottom:8px">Genera un continente y civilización totalmente nuevos desde el Año 0 con entropía fresca.</div>
@@ -716,8 +755,8 @@
 </aside>
 
 <script type="module">
-import { MotorVectorial } from '/js/mundo_vector.js?v=49';
-import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=49';
+import { MotorVectorial } from '/js/mundo_vector.js?v=51';
+import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=50';
 
 const $ = (id) => document.getElementById(id);
 let ultimoSnap = null;
@@ -882,6 +921,32 @@ const motor = new MotorVectorial($('lienzo'), {
         <div class="mem-item">Carga transportada: <b>${esc(car.carga)}</b></div>
       `;
       box.classList.add('abierto');
+    } else if (hit.tipo === 'visitante') {
+      const v = hit.data;
+      box.innerHTML = `
+        <div class="insp-head">
+          <div>
+            <div class="tt-titulo" style="font-size:14px">🌀 ${esc(v.nombre)}</div>
+            <div class="tt-dato">${esc(v.titulo)} · <b>${esc(v.plano)}</b></div>
+          </div>
+          <button class="insp-close" onclick="document.getElementById('inspector').classList.remove('abierto')">×</button>
+        </div>
+        <div class="mem-item">${esc(v.marca || 'Visitante de otro plano recorriendo el continente.')}</div>
+      `;
+      box.classList.add('abierto');
+    } else if (hit.tipo === 'objeto_mundo') {
+      const o = hit.data;
+      box.innerHTML = `
+        <div class="insp-head">
+          <div>
+            <div class="tt-titulo" style="font-size:14px">🧭 ${esc(o.nombre || o.tipo)}</div>
+            <div class="tt-dato">Tipo: <b>${esc(o.tipo)}</b> · Estado: <b>${esc(o.estado || 'activo')}</b></div>
+          </div>
+          <button class="insp-close" onclick="document.getElementById('inspector').classList.remove('abierto')">×</button>
+        </div>
+        <div class="mem-item">${o.carga ? 'Recurso/Carga: <b>' + esc(o.carga) + '</b><br>' : ''}Posición (${Math.round(o.x)}, ${Math.round(o.y)})${o.progreso ? ' · Progreso expedición: ' + o.progreso + '%' : ''}</div>
+      `;
+      box.classList.add('abierto');
     } else if (hit.tipo === 'criatura') {
       const cr = hit.data;
       const sp = (ultimoSnap?.especies || {})[cr.e] || {};
@@ -937,7 +1002,7 @@ window.cambiarVista = async (vista) => {
     try {
       if (!mod3D) {
         mostrarToast('Cargando escena 3D interactiva...');
-        mod3D = await import('/js/mundo3d.js?v=49');
+        mod3D = await import('/js/mundo3d.js?v=50');
         mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
           externo: true,
           x: cx,
@@ -1078,9 +1143,10 @@ function pintarHUD(s) {
   }
 
   const hora = s.hora_dia ?? 12;
+  const icEst = { primavera:'🌸 Primavera', verano:'☀️ Verano', otono:'🍂 Otoño', invierno:'❄️ Invierno' }[s.estacion || 'primavera'] || '🌸';
   const icC = { despejado:'☀️', nublado:'☁️', lluvia:'🌧', tormenta:'⛈', niebla:'🌫', calor:'🔥', helada:'❄️', viento:'🍃', aurora:'🌌' }[s.clima] || '☀️';
   const icH = (hora >= 20 || hora < 6) ? '🌙' : (hora < 8 ? '🌅' : (hora >= 18 ? '🌇' : '🌤'));
-  $('reloj').textContent = `${icC} ${s.clima} ${icH} · Año ${s.anio}`;
+  $('reloj').textContent = `${icEst} · ${icC} ${s.clima} ${icH} · Año ${s.anio}`;
 }
 
 function revisarFlash(s) {
@@ -1393,9 +1459,84 @@ window.enviarTelegram = async (tipo) => {
   const r = await (await fetch('/api/telegram/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo }),
   })).json();
-  $('tg-feedback').textContent = r.ok ? `✅ Enviado (${r.detalle})` : `⚠️ ${r.detalle}`;
+  $('tg-feedback').textContent = r.ok ? (r.total ? `✅ Dossier enviado (${r.enviados}/${r.total} msgs)` : '✅ Enviado a Telegram') : '⚠️ ' + (r.error || 'revisá configuración');
   cargarTelegramFeed();
 };
+
+window.previsualizarTG = async () => {
+  const sec = $('tg-preview-sel').value || 'milenio';
+  const box = $('tg-preview');
+  box.style.display = 'block';
+  box.innerHTML = '<i>Generando vista previa…</i>';
+  try {
+    const d = await (await fetch('/api/resumen?seccion=' + encodeURIComponent(sec))).json();
+    box.innerHTML = d.texto || 'Sin datos.';
+  } catch (e) {
+    box.textContent = 'Error cargando vista previa: ' + e;
+  }
+};
+
+async function cargarEstadoWebApp() {
+  try {
+    const d = await (await fetch('/api/tg/webapp/status')).json();
+    const badge = $('wa-badge'), info = $('wa-info'), btn = $('btn-wa-tunnel');
+    if (!badge) return;
+    if (d.url) {
+      badge.textContent = 'HTTPS ACTIVO';
+      info.innerHTML = `URL móvil: <a href="${esc(d.miniapp_url)}" target="_blank" style="color:#64c8f0">${esc(d.miniapp_url)}</a>` + (d.menu_actualizado ? ' · ✅ Menú TG activo' : '');
+      btn.textContent = '⏹ Detener Túnel';
+    } else if (d.tunel_activo) {
+      badge.textContent = 'CONECTANDO';
+      info.textContent = 'Abriendo túnel seguro cloudflared...';
+      btn.textContent = '⏹ Detener Túnel';
+    } else {
+      badge.textContent = 'LOCAL';
+      info.textContent = d.disponible ? 'Túnel apagado. Activá para abrir el mapa en el celular desde Telegram.' : 'cloudflared no encontrado; disponible solo en red local.';
+      btn.textContent = '🌐 Activar Túnel';
+    }
+  } catch (_) {}
+}
+
+window.toggleTunnelWebApp = async () => {
+  const d = await (await fetch('/api/tg/webapp/status')).json();
+  const accion = (d.tunel_activo || d.url) ? 'stop' : 'start';
+  $('wa-info').textContent = accion === 'start' ? 'Iniciando túnel HTTPS...' : 'Deteniendo túnel...';
+  await fetch('/api/tg/webapp/tunnel', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion }),
+  });
+  setTimeout(cargarEstadoWebApp, 3500);
+};
+
+window.importarBackup = async (input) => {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (!confirm(`¿Restaurar el mundo desde «${file.name}»? Se guardará un resguardo automático del mundo actual.`)) {
+    input.value = '';
+    return;
+  }
+  const buf = await file.arrayBuffer();
+  const r = await (await fetch('/api/backup/import', {
+    method: 'POST', headers: { 'Content-Type': 'application/gzip' }, body: buf,
+  })).json();
+  if (r.ok) {
+    mostrarToast(`✅ Mundo restaurado: Año ${r.anio} (${r.era})`, 3500);
+    setTimeout(() => location.reload(), 1200);
+  } else {
+    mostrarToast('⚠️ Error importando: ' + (r.error || 'archivo inválido'), 4000);
+  }
+  input.value = '';
+};
+
+async function cargarEstadoBackup() {
+  try {
+    const d = await (await fetch('/api/backup/status')).json();
+    const el = $('backup-info');
+    if (el && d.backups && d.backups.length) {
+      const b0 = d.backups[0];
+      el.textContent = `${d.backups.length} respaldo(s) en disco. Último: ${b0.nombre} (${Math.round(b0.bytes / 1024)} KB).`;
+    }
+  } catch (_) {}
+}
 
 window.enviarEventoATelegram = async (id, btn) => {
   const n = (window._ultimasNoticiasMap || {})[id];
@@ -1414,10 +1555,11 @@ window.enviarEventoATelegram = async (id, btn) => {
 window.cambiarTab = (nombre) => {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('activo', b.dataset.tab === nombre));
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('activo', p.id === 'tab-' + nombre));
-  if (nombre === 'telegram') cargarTelegramFeed();
+  if (nombre === 'telegram') { cargarTelegramFeed(); cargarEstadoWebApp(); }
   if (nombre === 'hacedor') { cargarAprendizaje(); cargarEstadoAI(); }
   if (nombre === 'cronica') cargarNoticias();
   if (nombre === 'personajes') cargarPersonajes();
+  if (nombre === 'capas') cargarEstadoBackup();
 };
 
 // ---------- Salón de Personajes & Biografías IA ----------
@@ -1621,6 +1763,8 @@ motor.iniciar().then(() => {
 });
 cargarNoticias();
 cargarTelegramFeed();
+cargarEstadoWebApp();
+cargarEstadoBackup();
 cargarAprendizaje();
 cargarEstadoAI();
 setInterval(cargarNoticias, 6000);

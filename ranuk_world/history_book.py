@@ -389,3 +389,321 @@ def formatear_boletin_telegram_html(resumen: dict[str, Any]) -> str:
     if sg and sg.get("texto"):
         lineas += ["", f"<i>{sg['texto'][:380]}</i>"]
     return "\n".join(lineas)
+
+
+# =====================================================================
+# Telegram Crónica Milenaria v5.0 (mensajes HTML estrictamente < 3800 chars)
+# =====================================================================
+
+import html as _html
+
+
+def _esc(s: Any) -> str:
+    return _html.escape("" if s is None else str(s))
+
+
+def _recortar_tg(texto: str, max_len: int = 3700) -> str:
+    if len(texto) <= max_len:
+        return texto
+    corte = texto.rfind("\n", 0, max_len - 40)
+    if corte < max_len // 2:
+        corte = max_len - 40
+    return texto[:corte].rstrip() + "\n\n<i>…(resumen recortado para Telegram; versión completa en /historia)</i>"
+
+
+def _icono_estacion(est: str) -> str:
+    return {"primavera": "🌸", "verano": "☀️", "otono": "🍂", "invierno": "❄️"}.get(est, "🌿")
+
+
+def construir_reporte_linea_tiempo(mundo: Any, store: Any, historia: Any) -> str:
+    """Resumen total y línea de tiempo desde el Año 0 hasta hoy agrupada por milenios."""
+    caps = sincronizar_capitulos(mundo, store, historia)
+    anio_actual = int(mundo.anio)
+    civ = int(mundo.civilizacion)
+    lineas = [
+        f"🕰 <b>Línea de Tiempo Total · Mundo Ranuk (Año 0 → {anio_actual:,})</b>",
+        f"<i>{_esc(mundo.era)} · Civ {civ}ª · {len(caps)} siglos archivados</i>",
+    ]
+    sg = store.leer_ajuste("historia_sintesis_global", None)
+    if isinstance(sg, dict) and sg.get("texto"):
+        lineas += ["", f"<i>{_esc(sg['texto'][:420])}</i>"]
+
+    # Agrupar capítulos por milenio (0-999, 1000-1999, ...)
+    por_mil: dict[int, list[dict[str, Any]]] = {}
+    for c in caps:
+        m = int(c.get("anio_ini", 0)) // 1000
+        por_mil.setdefault(m, []).append(c)
+
+    lineas += ["", "<b>Grandes Milenios de la Sociedad:</b>"]
+    milenios_ord = sorted(por_mil.keys())
+    # Si hay más de 12 milenios, compactar manteniendo primero + últimos 10
+    if len(milenios_ord) > 12:
+        seleccion = [milenios_ord[0]] + milenios_ord[-10:]
+    else:
+        seleccion = milenios_ord
+
+    for idx_m, m in enumerate(seleccion):
+        if idx_m == 1 and len(milenios_ord) > 12 and m > milenios_ord[0] + 1:
+            lineas.append(f"• <i>…({m - milenios_ord[0] - 1} milenio(s) intermedios en /historia)</i>")
+        grupo = por_mil[m]
+        a_ini = m * 1000
+        a_fin = min(anio_actual, (m + 1) * 1000 - 1)
+        eras = Counter(str(c.get("era") or "") for c in grupo if c.get("era"))
+        era_top = eras.most_common(1)[0][0] if eras else "—"
+        pico_pob = max(int((c.get("datos") or {}).get("pob_max", 0)) for c in grupo)
+        guerras = sum(int((c.get("datos") or {}).get("guerras", 0)) for c in grupo)
+        doradas = sum(int((c.get("datos") or {}).get("doradas", 0)) for c in grupo)
+        hitos_m = []
+        for c in grupo:
+            for h in (c.get("datos") or {}).get("hitos", []):
+                hitos_m.append(h)
+        hitos_m.sort(key=lambda h: -int(h.get("importancia", 0)))
+        hito_txt = ""
+        if hitos_m:
+            h0 = hitos_m[0]
+            hito_txt = f" — «{_esc(str(h0.get('titular') or h0.get('texto', ''))[:72])}» (año {h0.get('anio', a_ini)})"
+        lineas.append(
+            f"• <b>{a_ini:,}–{a_fin:,}</b> · <i>{_esc(era_top[:30])}</i> "
+            f"(pico {pico_pob} hab, {guerras}⚔️, {doradas}✨){hito_txt}"
+        )
+
+    marcas = list(getattr(mundo, "marcas_planares", []) or [])[-4:]
+    if marcas:
+        lineas += ["", "<b>Huellas de Visitantes de Otro Plano:</b>"]
+        for mp in reversed(marcas):
+            lineas.append(
+                f"• <b>Año {mp.get('anio', 0)}:</b> 🌀 {_esc(mp.get('nombre', ''))} "
+                f"({_esc(mp.get('titulo', ''))})"
+            )
+
+    return _recortar_tg("\n".join(lineas))
+
+
+def construir_reporte_milenio(
+    mundo: Any,
+    store: Any,
+    historia: Any,
+    ai: Any = None,
+) -> str:
+    """Crónica de los últimos 1,000 años: qué pasó, cambios reales y síntesis."""
+    anio = int(mundo.anio)
+    desde = max(0, anio - 1000)
+    filas = historia.leer(limite=6000, solo_ultima=True) if historia else []
+    filas_mil = [f for f in filas if int(f.get("anio", 0)) >= desde]
+
+    snap = mundo.snapshot()
+    pob_fin = int(snap.get("poblacion", 0))
+    oro_fin = int((snap.get("recursos") or {}).get("oro", 0))
+    obras_fin = sum(1 for e in (snap.get("edificios") or []) if e.get("t") != "ruina")
+
+    if filas_mil:
+        f0, f1 = filas_mil[0], filas_mil[-1]
+        pob_ini = int(f0.get("poblacion", pob_fin))
+        oro_ini = int(f0.get("oro", oro_fin))
+        obras_ini = int(f0.get("obras", obras_fin))
+        guerras_m = max(0, int(f1.get("guerras", 0)) - int(f0.get("guerras", 0)))
+        doradas_m = max(0, int(f1.get("doradas", 0)) - int(f0.get("doradas", 0)))
+        nac_m = max(0, int(f1.get("nacimientos", 0)) - int(f0.get("nacimientos", 0)))
+        mue_m = max(0, int(f1.get("muertes", 0)) - int(f0.get("muertes", 0)))
+        pico_pob = max(int(f.get("poblacion", 0)) for f in filas_mil)
+    else:
+        pob_ini, oro_ini, obras_ini = pob_fin, oro_fin, obras_fin
+        guerras_m = doradas_m = nac_m = mue_m = 0
+        pico_pob = pob_fin
+
+    hitos = store.noticias_rango(desde, anio, min_importancia=74, limite=8)
+    marcas_m = [mp for mp in (getattr(mundo, "marcas_planares", []) or []) if int(mp.get("anio", 0)) >= desde]
+    leys_m = [l for l in (mundo.leyendas or []) if int(l.get("anio", 0)) >= desde]
+
+    # Síntesis IA cacheada (solo llama a IA si está vencida por >= 100 años)
+    sint_txt = ""
+    sint_cache = store.leer_ajuste("historia_sintesis_milenio", None)
+    if isinstance(sint_cache, dict) and sint_cache.get("texto") and abs(anio - int(sint_cache.get("anio", 0))) < 100:
+        sint_txt = str(sint_cache["texto"])
+    elif ai is not None:
+        ctx_lineas = [
+            f"Período: años {desde}–{anio} (últimos {anio - desde} años), era actual: {mundo.era}.",
+            f"Balance: población {pob_ini}→{pob_fin} (pico {pico_pob}), oro {oro_ini}→{oro_fin}, obras {obras_ini}→{obras_fin}, "
+            f"{guerras_m} guerras, {doradas_m} edades doradas, {nac_m} nacimientos, {mue_m} muertes.",
+            f"Visitantes planares del milenio: {len(marcas_m)}.",
+        ]
+        if hitos:
+            ctx_lineas.append("Hitos top:")
+            for h in hitos[:6]:
+                ctx_lineas.append(f"- Año {h['anio']}: {h.get('titular') or h.get('texto', '')[:100]}")
+        try:
+            gen, prov = ai.resumen_milenio("\n".join(ctx_lineas), manual=True)
+            if gen:
+                sint_txt = gen
+                store.guardar_ajuste("historia_sintesis_milenio", {"texto": gen, "proveedor": prov, "anio": anio})
+        except Exception:
+            pass
+    if not sint_txt:
+        sint_txt = (
+            f"Entre los años {desde:,} y {anio:,}, la civilización pasó de {pob_ini} a {pob_fin} habitantes "
+            f"(pico {pico_pob}) atravesando {guerras_m} guerras y {doradas_m} edades doradas "
+            f"hasta asentarse en «{mundo.era}»."
+        )
+
+    lider = snap.get("lider")
+    lineas = [
+        f"🔥 <b>Últimos 1,000 Años · Años {desde:,} → {anio:,}</b>",
+        f"<i>{_esc(mundo.era)} · {_icono_estacion(snap.get('estacion', 'primavera'))} {_esc(str(snap.get('estacion', 'primavera')).title())}</i>",
+        "",
+        f"<i>{_esc(sint_txt)}</i>",
+        "",
+        f"📊 <b>Balance del milenio:</b>",
+        f"• 👥 Pob: {pob_ini} → <b>{pob_fin}</b> (pico {pico_pob}) · 🏛 Obras: {obras_ini} → <b>{obras_fin}</b>",
+        f"• 🪙 Oro: {oro_ini:,} → <b>{oro_fin:,}</b> · ⚔️ {guerras_m} guerras · ✨ {doradas_m} doradas",
+        f"• 🍼 {nac_m:,} nacimientos / ⚰️ {mue_m:,} muertes · 🌀 {len(marcas_m)} visitantes planares",
+    ]
+    if lider:
+        lineas.append(f"• 👑 Autoridad actual: <b>{_esc(lider['nombre'])}</b> ({_esc(lider['oficio'])}, {lider['anios']} años)")
+
+    if hitos:
+        lineas += ["", "<b>Acontecimientos más importantes:</b>"]
+        for h in hitos[:8]:
+            tit = str(h.get("titular") or h.get("texto", ""))[:95]
+            lineas.append(f"• <b>Año {h['anio']:,}:</b> {_esc(tit)}")
+
+    if leys_m:
+        lineas += ["", "<b>Leyendas surgidas en el milenio:</b>"]
+        for l in leys_m[-4:]:
+            lineas.append(f"• {_esc(l.get('icono', '⭐'))} <b>{_esc(l.get('nombre', ''))} {_esc(l.get('titulo', ''))}</b> (año {l.get('anio', 0)})")
+
+    if marcas_m:
+        lineas += ["", "<b>Visitantes de otro plano recientes:</b>"]
+        for mp in marcas_m[-3:]:
+            lineas.append(f"• 🌀 <b>{_esc(mp.get('nombre', ''))}</b> — {_esc(mp.get('titulo', ''))} (año {mp.get('anio', 0)})")
+
+    return _recortar_tg("\n".join(lineas))
+
+
+def construir_reporte_autoridad(mundo: Any, store: Any) -> str:
+    """Quién es la máxima autoridad ahora, mapa de poder de facciones y récord."""
+    snap = mundo.snapshot()
+    lider = mundo.lider
+    est = snap.get("estacion", "primavera")
+    lineas = [
+        f"👑 <b>Máxima Autoridad & Poder · Año {mundo.anio:,}</b>",
+        f"<i>{_esc(mundo.era)} · {_icono_estacion(est)} {_esc(est.title())} · Clima: {_esc(mundo.clima)} · RSI {round(float(snap.get('rsi', 50)), 1)}</i>",
+        "",
+    ]
+    if lider:
+        anios_m = max(0, (mundo.tick - lider.lidero_desde) // cfg.DAYS_PER_YEAR)
+        lineas += [
+            f"<b>{_esc(lider.nombre)} {_esc(lider.linaje)}</b>",
+            f"• Oficio: <b>{_esc(lider.oficio)}</b> · Edad: <b>{lider.edad} años</b> · Mandato: <b>{anios_m} años</b>",
+            f"• Ciudad: {_esc(lider.ciudad or 'Sin sede')} · Facción: <b>{_esc(lider.faccion)}</b>",
+            f"• Saber: <b>{round(lider.conocimiento, 1):,}</b> · Fortuna: <b>{round(lider.riqueza, 1)}</b> oro",
+        ]
+        if lider.rasgos:
+            lineas.append(f"• Rasgos: {_esc(', '.join(lider.rasgos[:3]))}")
+        if lider.reliquia:
+            lineas.append(f"• Reliquia: 🏺 <b>{_esc(lider.reliquia)}</b>")
+        if lider.memorias:
+            lineas.append(f"• Último recuerdo: <i>«{_esc(lider.memorias[-1][:110])}»</i>")
+        b = store.leer_biografia(f"vivo:{lider.id}")
+        if b and b.get("texto"):
+            lineas += ["", f"<i>{_esc(b['texto'][:360])}</i>"]
+    else:
+        lineas.append("<i>Trono vacante en este momento; el consejo busca sucesor.</i>")
+
+    if mundo.lideres:
+        rec = max(mundo.lideres, key=lambda m: int(m.get("anios", 0)))
+        lineas += [
+            "",
+            f"🏆 <b>Récord histórico de mandato:</b> {_esc(rec.get('nombre', ''))} "
+            f"({rec.get('anios', 0)} años, desde año {rec.get('desde', 0)}, {rec.get('fin', '')})",
+        ]
+
+    # Mapa de poder de facciones activas
+    vivos = mundo.vivos
+    conteo = Counter(a.faccion for a in vivos if a.faccion)
+    if conteo:
+        lineas += ["", "<b>Mapa de Poder (Facciones Activas):</b>"]
+        for fn, n_m in conteo.most_common(6):
+            fac = mundo.facciones.get(fn)
+            guerras_f = [o for o, t in (fac.tratados.items() if fac else []) if t == "guerra" and conteo.get(o, 0) > 0]
+            alianzas_f = [o for o, t in (fac.tratados.items() if fac else []) if t == "alianza" and conteo.get(o, 0) > 0]
+            extras = []
+            if guerras_f:
+                extras.append(f"⚔️ {len(guerras_f)} guerra(s)")
+            if alianzas_f:
+                extras.append(f"🤝 {len(alianzas_f)} alianza(s)")
+            suf = f" · {', '.join(extras)}" if extras else ""
+            ideol = f" ({fac.ideologia})" if fac else ""
+            lineas.append(f"• <b>{_esc(fn)}</b>{ideol}: {n_m} hab{suf}")
+
+    return _recortar_tg("\n".join(lineas))
+
+
+def construir_reporte_lugares(mundo: Any) -> str:
+    """Radiografía viva de qué pasa en cada ciudad y paraje especial ahora mismo."""
+    from .sim import politics as _politics
+    _politics.enriquecer_ciudades(mundo)
+
+    ciudades = [l for l in mundo.lugares if l.get("ciudad") and not l.get("caida")]
+    ciudades.sort(key=lambda c: (-(int(c.get("poblacion_local", 0))), -(int(c.get("obras", 0)))))
+
+    ico_est = {
+        "visitada": "🌀",
+        "bajo_anomalia": "📖",
+        "en_guerra": "⚔️",
+        "prospera": "✨",
+        "en_tension": "⚠️",
+    }
+    lbl_est = {
+        "visitada": "visitada",
+        "bajo_anomalia": "anomalía",
+        "en_guerra": "en guerra",
+        "prospera": "próspera",
+        "en_tension": "tensión",
+    }
+
+    lineas = [
+        f"🗺 <b>Qué Pasa en Cada Lugar · Año {mundo.anio:,}</b>",
+        f"<i>{len(ciudades)} ciudades activas · {_icono_estacion(mundo.estacion)} {_esc(mundo.estacion.title())}</i>",
+        "",
+    ]
+    for c in ciudades:
+        st = c.get("estado_ciudad", "prospera")
+        nom = c["nombre"]
+        pob = int(c.get("poblacion_local", 0))
+        obras = int(c.get("obras", 0))
+        nv = c.get("nivel_medio", 1.0)
+        esp = c.get("especialidad", "villa")
+        fac = str(c.get("faccion_dominante") or "")
+        fac_corta = fac.replace("Gremio de los ", "").replace("Gremio de las ", "")[:20]
+        extra = ""
+        if c.get("arcos_locales"):
+            extra = f" · 📖 {_esc(str(c['arcos_locales'][0])[:32])}"
+        elif c.get("objetos_locales"):
+            extra = f" · ✦ {_esc(str(c['objetos_locales'][0])[:28])}"
+        lineas.append(
+            f"{ico_est.get(st, '•')} <b>{_esc(nom)}</b> ({lbl_est.get(st, st)}) — "
+            f"{pob} hab, {obras} obras nv.{nv}, {_esc(esp)}"
+            + (f" · <i>{_esc(fac_corta)}</i>" if fac_corta else "")
+            + extra
+        )
+
+    objs = getattr(mundo, "objetos_mundo", []) or []
+    vis = getattr(mundo, "visitantes", []) or []
+    if vis or objs:
+        lineas += ["", "<b>Presencias y Objetos Activos en el Mapa:</b>"]
+        for v in vis[:3]:
+            lineas.append(f"• 🌀 <b>{_esc(v.get('nombre', ''))}</b> ({_esc(v.get('titulo', ''))}) desde {_esc(v.get('plano', ''))}")
+        for o in objs[:5]:
+            lineas.append(f"• 🧭 {_esc(o.get('nombre', ''))} ({_esc(o.get('estado', 'activo'))})")
+
+    return _recortar_tg("\n".join(lineas))
+
+
+def construir_dossier_completo(
+    mundo: Any, store: Any, historia: Any, ai: Any = None
+) -> list[str]:
+    """Paquete completo en 3 mensajes HTML listos para Telegram (<3800 chars c/u)."""
+    m1 = construir_reporte_autoridad(mundo, store) + "\n\n────────────\n\n" + construir_reporte_milenio(mundo, store, historia, ai=ai)
+    m2 = construir_reporte_linea_tiempo(mundo, store, historia)
+    m3 = construir_reporte_lugares(mundo)
+    return [_recortar_tg(m1), _recortar_tg(m2), _recortar_tg(m3)]

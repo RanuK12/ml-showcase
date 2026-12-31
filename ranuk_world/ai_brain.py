@@ -782,3 +782,25 @@ class AIBrain:
         if len(res) < 55 or _tiene_caracteres_ajenos(res):
             return "", ""
         return res, prov
+
+    def resumen_milenio(self, contexto: str, *, manual: bool = True) -> tuple[str, str]:
+        """Redacta una crónica concisa (3-4 frases) de los últimos 1,000 años."""
+        system = (
+            f"Sos el cronista mayor de Mundo Ranuk ({cfg.SOBERANA} y {cfg.DIOS}). "
+            "Resumís los últimos 1,000 años de historia de la sociedad en 3 a 4 frases claras "
+            "en español impecable (con tildes correctas): qué grandes cambios ocurrieron, "
+            "quiénes dejaron huella y en qué momento está la civilización hoy. "
+            "Sin listas ni markdown. Devolvé SOLO JSON: {\"resumen\": \"...\"}."
+        )
+        txt, prov = self.completar(
+            system,
+            contexto + "\n\nRedactá la síntesis de los últimos 1,000 años. Solo JSON.",
+            json_mode=True, max_tokens=280, manual=manual,
+        )
+        if not txt:
+            return "", ""
+        item = _extraer_json(txt)
+        res = " ".join(str((item or {}).get("resumen") or "").split()).strip()
+        if len(res) < 45 or _tiene_caracteres_ajenos(res):
+            return "", ""
+        return res, prov

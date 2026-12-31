@@ -1,4 +1,6 @@
 import * as THREE from './three.module.min.js';
+import { crearGestorObjetos3D } from './v5/world3d/objects3d.js?v=50';
+import { crearGestorFX3D, aplicarEstacion3D } from './v5/world3d/fx3d.js?v=50';
 
 // ============================================================
 // Mini-Mundo de Ranukita — Motor 3D Infinito y Procedural v7.0
@@ -87,7 +89,9 @@ let meshAgua = null, meshOceanoInf = null, aguaCount = 0;
 let meshArboles = null, meshArbolesTop = null, meshTroncos = null;
 let meshMontanasPicos = null, meshMontanasBase = null, meshMontanasNieve = null;
 let meshCaminos = null, meshCalles = null, meshPlazas = null;
-let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup, ambienteVivoGroup, objetosAleatoriosGroup;
+let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup, ambienteVivoGroup, objetosAleatoriosGroup, fxV5Group;
+let gestorObjetos3D = null;
+let gestorFX3D = null;
 const cambiosAnimados3D = new Set();
 const nubes3D = [];
 const bandadas3D = [];
@@ -289,7 +293,16 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   particulasCoCGroup = new THREE.Group();
   ambienteVivoGroup = new THREE.Group();
   objetosAleatoriosGroup = new THREE.Group();
-  scene.add(edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup, ambienteVivoGroup, objetosAleatoriosGroup);
+  fxV5Group = new THREE.Group();
+  scene.add(edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup, ambienteVivoGroup, objetosAleatoriosGroup, fxV5Group);
+
+  const alturaSueloEn = (wx, wz) => {
+    const ix = Math.max(0, Math.min((ancho || 64) - 1, Math.floor(wx)));
+    const iy = Math.max(0, Math.min((alto || 40) - 1, Math.floor(wz)));
+    return ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO] ?? 0.5;
+  };
+  gestorObjetos3D = crearGestorObjetos3D(objetosAleatoriosGroup, alturaSueloEn);
+  gestorFX3D = crearGestorFX3D(fxV5Group, alturaSueloEn);
 
   crearAstros();
   crearAmbienteVivo3D();
@@ -535,6 +548,13 @@ function enfocarBajoCursor() {
         '<div class="tt-dato">Energía ' + (d.e || 100) + '%</div>';
     } else if (ud.tipo === 'criatura') {
       html = '<div class="tt-titulo">🐾 ' + String(d.e || 'criatura').toUpperCase() + '</div>';
+    } else if (ud.tipo === 'objeto_mundo') {
+      html = '<div class="tt-titulo">🧭 ' + (d.nombre || d.tipo) + '</div>' +
+        '<div class="tt-dato">Estado: <b>' + (d.estado || 'activo') + '</b></div>' +
+        (d.carga ? '<div class="tt-dato">Carga: ' + d.carga + '</div>' : '');
+    } else if (ud.tipo === 'visitante') {
+      html = '<div class="tt-titulo">🌀 ' + (d.nombre || 'Visitante') + '</div>' +
+        '<div class="tt-dato">' + (d.titulo || '') + ' · ' + (d.plano || '') + '</div>';
     }
     if (html) {
       tooltipEl.innerHTML = html;
@@ -700,7 +720,14 @@ function procesarSnapshot(nuevo) {
     cambiosGeoVistos.add(clave);
     if (cambiosGeoVistos.size > 400) cambiosGeoVistos = new Set([...cambiosGeoVistos].slice(-200));
     disparaEfectoGeo(c);
+    if (gestorFX3D && (c.tipo === 'meteorito' || c.tipo === 'desastre_mayor' || c.tipo === 'erupcion') && c.centro) {
+      gestorFX3D.lanzarMeteorito(Number(c.centro[0]) || 32, Number(c.centro[1]) || 20);
+    }
   }
+
+  if (gestorObjetos3D) gestorObjetos3D.sincronizar(snap.objetos_mundo || []);
+  if (gestorFX3D) gestorFX3D.sincronizarInteracciones(snap.interacciones || []);
+  aplicarEstacion3D(snap.estacion || 'primavera', meshArboles, meshArbolesTop, hemiLight);
 
   if (window.pintarHud) window.pintarHud(snap);
 
@@ -708,9 +735,11 @@ function procesarSnapshot(nuevo) {
   if (relojEl) {
     const hora = snap.hora_dia !== undefined ? snap.hora_dia : 12;
     const clima = snap.clima || 'despejado';
+    const est = snap.estacion || 'primavera';
+    const ICONO_EST = { primavera:'🌸 Primavera', verano:'☀️ Verano', otono:'🍂 Otoño', invierno:'❄️ Invierno' };
     const ICONO_CLIMA = { despejado:'☀️', nublado:'☁️', lluvia:'🌧', tormenta:'⛈', niebla:'🌫', calor:'🔥', helada:'❄️', viento:'🍃', aurora:'🌌' };
     const iconoHora = (hora >= 20 || hora < 6) ? '🌙' : (hora < 8 ? '🌅' : (hora >= 18 ? '🌇' : ''));
-    relojEl.textContent = (ICONO_CLIMA[clima] || '☀️') + ' ' + clima + ' ' + iconoHora + ' · Año ' + snap.anio;
+    relojEl.textContent = (ICONO_EST[est] || '🌸') + ' · ' + (ICONO_CLIMA[clima] || '☀️') + ' ' + clima + ' ' + iconoHora + ' · Año ' + snap.anio;
   }
   actualizarHacesEventos3D();
 }
@@ -836,6 +865,10 @@ function actualizarHacesEventos3D() {
     );
     haz.position.y = 3.2;
     grpV.add(nucleo, aro1, aro2, haz);
+    grpV.traverse((node) => {
+      node.userData = Object.assign(node.userData || {}, { tipo: 'visitante', data: v });
+    });
+    grpV.userData.esVisitante = true;
     eventos3DGroup.add(grpV);
   }
   // 5) Fenómenos globales activos: anillos atmosféricos celestes sobre el continente
@@ -2753,6 +2786,12 @@ function actualizarTooltip(e) {
   } else if (entidad.tipo === 'criatura') {
     const cr = entidad.data;
     html = '<div class="tt-titulo">🐾 ' + cr.e.toUpperCase() + '</div><div class="tt-dato">ID: #' + cr.i + '</div>';
+  } else if (entidad.tipo === 'objeto_mundo') {
+    const o = entidad.data || {};
+    html = '<div class="tt-titulo">🧭 ' + (o.nombre || o.tipo) + '</div><div class="tt-dato">Estado: <b>' + (o.estado || 'activo') + '</b></div>' + (o.carga ? '<div class="tt-dato">Carga: ' + o.carga + '</div>' : '');
+  } else if (entidad.tipo === 'visitante') {
+    const v = entidad.data || {};
+    html = '<div class="tt-titulo">🌀 ' + (v.nombre || 'Visitante') + '</div><div class="tt-dato">' + (v.titulo || '') + ' · ' + (v.plano || '') + '</div>';
   }
 
   tooltipEl.innerHTML = html;
@@ -2935,7 +2974,14 @@ function animate(time) {
     }
   }
   actualizarAmbienteVivo3D(dt);
-  actualizarObjetosAleatorios3D(dt);
+  if (gestorObjetos3D) {
+    gestorObjetos3D.actualizar(dt, animTime, spawnParticulaCoC);
+  } else {
+    actualizarObjetosAleatorios3D(dt);
+  }
+  if (gestorFX3D) {
+    gestorFX3D.actualizar(dt, snap?.clima, ancho, alto, spawnParticulaCoC);
+  }
 
   // 5. Movimiento de Criaturas (Nadar / Volar en arcos continuos / Caminar con rebote)
   for (const [key, c] of cuerposCriatura) {

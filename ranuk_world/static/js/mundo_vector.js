@@ -1,10 +1,17 @@
 /**
- * Motor Visual Vectorial High-DPI — Mundo Ranuk v4.2
+ * Motor Visual Vectorial High-DPI — Mundo Ranuk v5.0
  * Atlas cartográfico vivo con costas orgánicas suavizadas, batimetría, gratícula náutica,
  * Rosa de los Vientos, barra de escala, ríos con corriente animada, streamlines de viento,
  * red persistente de comercio/diplomacia, iluminación nocturna, minimapa interactivo,
  * zoom anclado sin deriva, inercia de arrastre, soporte nativo mouse/trackpad y clic derecho.
  */
+import {
+  META_ESTACION,
+  dibujarEstacionOverlay2D,
+  dibujarRutasMaritimas2D,
+  dibujarObjetosMundo2D,
+  dibujarInteracciones2D,
+} from './v5/atlas2d/v5_layers.js?v=50';
 import { escudoSVG } from './vectores_svg.js';
 
 const AGUA = 0, ARENA = 1, PASTO = 2, BOSQUE = 3, PIEDRA = 4, MONTANA = 5;
@@ -133,6 +140,12 @@ export class MotorVectorial {
     this.flashes = [];
     this._cambiosVistos2D = new Set();
     this.particulasCoC = [];
+    this.particulasEst = Array.from({ length: 42 }, (_, i) => ({
+      x: (i * 9.7) % 64,
+      y: (i * 5.3) % 40,
+      vx: 0.45 + (i % 3) * 0.25,
+      vy: 0.85 + (i % 4) * 0.35,
+    }));
     this.bandadas = Array.from({ length: 5 }, (_, i) => ({
       x: (i * 13 + 7) % 64,
       y: 6 + (i * 7) % 28,
@@ -422,6 +435,77 @@ export class MotorVectorial {
 
     c.addEventListener('mouseleave', () => {
       if (this.tooltipEl) this.tooltipEl.style.opacity = '0';
+    });
+
+    // Soporte táctil completo (Telegram Mini App / celular): 1 dedo pan, 2 dedos pinch-zoom, tap selección
+    let touchState = null;
+    c.addEventListener('touchstart', (e) => {
+      if (this.pausedRender) return;
+      const rect = c.getBoundingClientRect();
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        touchState = {
+          mode: 'pan', x: t.clientX, y: t.clientY,
+          sx: t.clientX - rect.left, sy: t.clientY - rect.top,
+          moved: false, dist: 0,
+        };
+        this.vel.x = 0; this.vel.y = 0;
+        this.seguirModo = null;
+      } else if (e.touches.length === 2) {
+        e.preventDefault();
+        const t0 = e.touches[0], t1 = e.touches[1];
+        const d = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+        const mx = (t0.clientX + t1.clientX) * 0.5 - rect.left;
+        const my = (t0.clientY + t1.clientY) * 0.5 - rect.top;
+        touchState = {
+          mode: 'pinch', d0: Math.max(10, d), z0: this.cam.gzoom,
+          mx, my, moved: true,
+        };
+      }
+    }, { passive: false });
+
+    c.addEventListener('touchmove', (e) => {
+      if (this.pausedRender || !touchState) return;
+      const rect = c.getBoundingClientRect();
+      if (e.touches.length === 1 && touchState.mode === 'pan') {
+        e.preventDefault();
+        const t = e.touches[0];
+        const dx = t.clientX - touchState.x;
+        const dy = t.clientY - touchState.y;
+        touchState.dist += Math.hypot(dx, dy);
+        if (touchState.dist > 8) touchState.moved = true;
+        touchState.x = t.clientX;
+        touchState.y = t.clientY;
+        const zRef = Math.max(8, this.cam.gzoom);
+        this.cam.gx -= dx / zRef;
+        this.cam.gy -= dy / zRef;
+      } else if (e.touches.length === 2) {
+        e.preventDefault();
+        const t0 = e.touches[0], t1 = e.touches[1];
+        const d = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+        const mx = (t0.clientX + t1.clientX) * 0.5 - rect.left;
+        const my = (t0.clientY + t1.clientY) * 0.5 - rect.top;
+        if (touchState.mode !== 'pinch') {
+          touchState = { mode: 'pinch', d0: Math.max(10, d), z0: this.cam.gzoom, mx, my, moved: true };
+          return;
+        }
+        const prev = this.cam.gzoom;
+        const next = clamp(touchState.z0 * (d / touchState.d0), 7.5, 68);
+        const anchor = this.screenToWorldTarget(mx, my);
+        const ratio = next / prev;
+        this.cam.gzoom = next;
+        this.cam.gx = anchor.x - (anchor.x - this.cam.gx) / ratio;
+        this.cam.gy = anchor.y - (anchor.y - this.cam.gy) / ratio;
+      }
+    }, { passive: false });
+
+    c.addEventListener('touchend', (e) => {
+      if (this.pausedRender || !touchState) return;
+      if (touchState.mode === 'pan' && !touchState.moved && e.touches.length === 0) {
+        const w = this.screenToWorld(touchState.sx, touchState.sy);
+        this._clickMundo(w.x, w.y);
+      }
+      if (e.touches.length === 0) touchState = null;
     });
 
     window.addEventListener('keydown', (e) => {
@@ -1025,7 +1109,8 @@ export class MotorVectorial {
     // 7. Vectores vivos de simulación
     if (this.capas.vectores) this._drawVectors(g, z);
 
-    // 8. Reliquias y Marcadores de Arcos Narrativos
+    // 8. Reliquias, Rutas marítimas y Marcadores de Arcos Narrativos
+    dibujarRutasMaritimas2D(g, this.snap?.objetos_mundo, z, this.time);
     this._drawRelicsAndArcs(g, z);
 
     // Reaccionar a creaciones nuevas / upgrades / reverdecer / criaturas con partículas 2D
@@ -1040,13 +1125,18 @@ export class MotorVectorial {
       for (let i = 0; i < 4; i++) this._spawnParticulaCoC(Number(pt[0]) + 0.5, Number(pt[1]) + 0.5, tipoP);
     }
 
-    // 9. Criaturas, Caravanas, Ciudadanos CoC, Visitantes de Otro Plano y Partículas Físicas
+    // 9. Criaturas, Caravanas, Ciudadanos CoC, Objetos del Mundo, Visitantes e Interacciones
     this._drawCreatures(g, z);
     this._drawCaravans(g, z);
+    dibujarObjetosMundo2D(g, this.snap?.objetos_mundo, z, this.time);
     this._drawCitizens(g, z);
+    dibujarInteracciones2D(g, this.snap?.interacciones, z, this.time);
     this._drawPlanarVisitors(g, z);
     this._drawParticulasCoC(g, z, dt);
-    if (this.capas.atmosfera) this._drawBirdFlocks(g, z, dt);
+    if (this.capas.atmosfera) {
+      this._drawBirdFlocks(g, z, dt);
+      dibujarEstacionOverlay2D(g, this.ancho, this.alto, z, this.snap?.estacion || 'primavera', this.time, this.particulasEst);
+    }
 
     // 9b. Efectos vivos de terreno: cenizas volcánicas y luciérnagas nocturnas
     if (this.capas.atmosfera) this._drawAmbientParticles(g, z, esNoche);
@@ -2317,7 +2407,21 @@ export class MotorVectorial {
     }
     if (mejorA) return { tipo: 'agente', data: mejorA };
 
-    // 2. Reliquia cercana
+    // 2. Visitante de otro plano cercano
+    for (const v of (this.snap.visitantes || [])) {
+      if (Math.hypot(Number(v.x) + 0.5 - wx, Number(v.y) + 0.5 - wy) < 1.3 * radScale) {
+        return { tipo: 'visitante', data: v };
+      }
+    }
+
+    // 2b. Objeto vivo del mundo (barco, globo, obelisco, campamento, géiser, cráter)
+    for (const o of (this.snap.objetos_mundo || [])) {
+      if (Math.hypot(Number(o.x) + 0.5 - wx, Number(o.y) + 0.5 - wy) < 1.2 * radScale) {
+        return { tipo: 'objeto_mundo', data: o };
+      }
+    }
+
+    // 3. Reliquia cercana
     for (const rel of (this.snap.reliquias || [])) {
       if (Math.hypot(rel.x + 0.5 - wx, rel.y + 0.5 - wy) < 0.9 * radScale) {
         return { tipo: 'reliquia', data: rel };
@@ -2393,6 +2497,15 @@ export class MotorVectorial {
       html = `<div class="tt-titulo">📖 ${a.titulo}</div>
         <div class="tt-dato">Etapa ${a.etapa}/${a.max_etapas} · dominio <b>${a.dominio}</b> · ${a.ciudad_foco || 'comarca'}</div>
         <div class="tt-dato" style="color:#9b7dff;margin-top:2px">Click para leer crónica del arco</div>`;
+    } else if (hit.tipo === 'visitante') {
+      const v = hit.data;
+      html = `<div class="tt-titulo">🌀 ${v.nombre}</div>
+        <div class="tt-dato">${v.titulo} · <b>${v.plano}</b></div>
+        <div class="tt-dato" style="color:#5ce1ff;margin-top:2px">${v.marca || ''}</div>`;
+    } else if (hit.tipo === 'objeto_mundo') {
+      const o = hit.data;
+      html = `<div class="tt-titulo">🧭 ${o.nombre}</div>
+        <div class="tt-dato">Estado: <b>${o.estado || 'activo'}</b>${o.carga ? ' · ' + o.carga : ''}</div>`;
     } else if (hit.tipo === 'reliquia') {
       const r = hit.data;
       html = `<div class="tt-titulo">🏺 ${r.nombre}</div>

@@ -19,6 +19,11 @@ from typing import Any
 from . import config as cfg
 from . import cronica
 from . import mapgen
+from .sim import beings as _beings
+from .sim import ecology as _ecology
+from .sim import politics as _politics
+from .sim import society as _society
+from .sim import world_objects as _wobj
 from .events import (
     DOMINIOS,
     EventGenesisEngine,
@@ -447,6 +452,9 @@ class Mundo:
         self.civilizaciones: list[dict[str, Any]] = []
         self.visitantes: list[dict[str, Any]] = []
         self.marcas_planares: list[dict[str, Any]] = []
+        self.objetos_mundo: list[dict[str, Any]] = []
+        self.interacciones: list[dict[str, Any]] = []
+        self._obj_seq = 1
         self._ultimo_desastre_tick = -999
         self._ultimo_visitante_tick = -999
         self.clima = "despejado"
@@ -873,6 +881,10 @@ class Mundo:
     @property
     def anio(self) -> int:
         return self.tick // cfg.DAYS_PER_YEAR
+
+    @property
+    def estacion(self) -> str:
+        return _ecology.estacion_actual(self.tick)
 
     @property
     def conocimiento_total(self) -> float:
@@ -2223,8 +2235,10 @@ class Mundo:
     def _clima(self) -> None:
         if self.tick < self.clima_hasta:
             return
+        est_info = _ecology.modificadores_estacion(self.estacion)
+        extras = est_info.get("climas_extra", {})
         nombres = list(CLIMAS)
-        pesos = [CLIMAS[n]["peso"] for n in nombres]
+        pesos = [float(CLIMAS[n]["peso"] + extras.get(n, 0)) for n in nombres]
         if self.caos > 0.65:
             # Con caos alto crecen auroras, tormentas y nieblas
             for idx, nm in enumerate(nombres):
@@ -2236,7 +2250,7 @@ class Mundo:
         if self.clima != previo and self.clima in ("tormenta", "helada", "aurora"):
             self.registrar(
                 "clima",
-                f"Cambio brusco del cielo: comienza un episodio de {self.clima}.",
+                f"Cambio brusco del cielo ({est_info['nombre']}): comienza un episodio de {self.clima}.",
                 importancia=64 if self.clima == "aurora" else 52,
                 dominio="clima",
             )
@@ -2475,6 +2489,7 @@ class Mundo:
             self.caos = min(0.98, round(self.caos + 0.08, 3))
             nombre_crater = f"Cráter del Año {self.anio}"
             self.lugares.append({"nombre": nombre_crater, "x": cx, "y": cy, "tick": self.tick})
+            _wobj.crear_crater_explorable(self, cx, cy, nombre_crater)
             titulo = f"☄️ Impacto de meteorito: nace {nombre_crater}"
             resumen = f"Un meteorito golpea cerca de ({cx},{cy}): remodela {n} casillas, derriba {len(caidas)} obras, deja {bajas} bajas y siembra cristal estelar."
             color = "#ff6a2b"
@@ -3740,6 +3755,11 @@ class Mundo:
         self._actualizar_edad()
         self._actualizar_rsi_y_evolucion()
         self._sincronizar_biomas()
+        _wobj.asegurar_y_mover_objetos(self)
+        _society.pulso_interacciones(self)
+        _beings.pulso_ecosistema_seres(self)
+        if self.tick % 12 == 0:
+            _politics.enriquecer_ciudades(self)
         if len(self.agentes) > cfg.POP_TECHO_DURO * 3:
             self.agentes = [a for a in self.agentes if a.vivo][-cfg.POP_TECHO_DURO:]
 
@@ -3759,6 +3779,8 @@ class Mundo:
         m.reliquias = [copy.deepcopy(r) for r in self.reliquias]
         m.vectores = []
         m.caravanas = []
+        m.interacciones = []
+        m.objetos_mundo = [dict(o) for o in getattr(self, "objetos_mundo", [])]
         m.leyes_activas = [dict(l) for l in self.leyes_activas]
         m.maravillas = set(self.maravillas)
         m.recursos = dict(self.recursos)
@@ -3787,9 +3809,10 @@ class Mundo:
             for bp in self.event_engine.blueprints.values() if bp.generacion > 0
         ]
         return {
-            "version": 4,
+            "version": 5,
             "tick": self.tick,
             "anio": self.anio,
+            "estacion": self.estacion,
             "era": self.era,
             "indice_edad": self.indice_edad,
             "tier_era": self.tier_era,
@@ -3861,6 +3884,8 @@ class Mundo:
             "lideres": self.lideres[-6:],
             "visitantes": list(self.visitantes),
             "marcas_planares": self.marcas_planares[-12:],
+            "objetos_mundo": [dict(o) for o in getattr(self, "objetos_mundo", [])],
+            "interacciones": [dict(i) for i in getattr(self, "interacciones", [])[-14:]],
             "pico_poblacion": self.pico_poblacion,
             "pico_obras": self.pico_obras,
             "tipos_obra": self.tipos_obra,
@@ -3959,6 +3984,8 @@ class Mundo:
             "civilizaciones": self.civilizaciones,
             "visitantes": self.visitantes,
             "marcas_planares": self.marcas_planares,
+            "objetos_mundo": self.objetos_mundo,
+            "obj_seq": getattr(self, "_obj_seq", 1),
             "ultimo_desastre_tick": self._ultimo_desastre_tick,
             "ultimo_visitante_tick": self._ultimo_visitante_tick,
             "pico_poblacion": self.pico_poblacion,
@@ -4035,6 +4062,9 @@ class Mundo:
         m.civilizaciones = list(d.get("civilizaciones", []))
         m.visitantes = list(d.get("visitantes", []))
         m.marcas_planares = list(d.get("marcas_planares", []))
+        m.objetos_mundo = [dict(o) for o in (d.get("objetos_mundo") or [])]
+        m.interacciones = []
+        m._obj_seq = int(d.get("obj_seq", 1))
         m._ultimo_desastre_tick = int(d.get("ultimo_desastre_tick", -999))
         m._ultimo_visitante_tick = int(d.get("ultimo_visitante_tick", -999))
         m.pico_poblacion = int(d.get("pico_poblacion", 0))
@@ -4090,4 +4120,7 @@ class Mundo:
         else:
             m.edad_alcanzada = m._indice_edad_crudo()
         m._sincronizar_biomas(forzar=True)
+        if not m.objetos_mundo:
+            _wobj.asegurar_y_mover_objetos(m)
+        _politics.enriquecer_ciudades(m)
         return m

@@ -6,6 +6,7 @@ emite frames en vivo por SSE, coordina Ollama local (coste $0.00) en carril
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import queue
@@ -16,12 +17,12 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from . import aprendizaje, chronicle, config as cfg, demiurge, history_book, stats
+from . import aprendizaje, chronicle, config as cfg, demiurge, history_book, persistence, stats, tg_webapp
 from .ai_brain import AIBrain
 from .events import DOMINIOS, combinaciones_teoricas
 from .quantum_sim import oracle as quantum_oracle
 from .store import Store
-from .telegram_hub import TelegramHub
+from .telegram_hub import TelegramHub, _cargar_credenciales_tg
 from .world import Mundo
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -37,6 +38,7 @@ class Simulacion:
         tg_dry_run: bool = False,
     ):
         self.store = store
+        self.backup_dir = os.path.join(os.path.dirname(os.path.abspath(self.store.path)), "backups")
         try:
             comp = self.store.compactar()
             if comp["antes"] > comp["despues"]:
@@ -56,8 +58,15 @@ class Simulacion:
         )
         self._despertar = threading.Event()
         guardado = store.cargar_mundo()
+        if guardado is None:
+            try:
+                guardado = persistence.intentar_auto_recuperar(store, self.historia, directorio=self.backup_dir)
+            except Exception as e_rec:
+                print(f"[persistence] Auto-recuperación omitida: {e_rec}", flush=True)
         self.arrancado_de_cero = guardado is None
         self.mundo = guardado or Mundo()
+        self.tunel = tg_webapp.TunnelManager(store)
+        self._ultimo_anio_backup = int(self.mundo.anio) - 1
         self._lock = threading.Lock()
         self._parar = threading.Event()
         self._snapshot = self.mundo.snapshot()
@@ -295,6 +304,15 @@ class Simulacion:
                         self.store.guardar_mundo(self.mundo)
                     except Exception as e_save:
                         print(f"[bucle_sim] Advertencia al guardar: {e_save}", flush=True)
+                    anio_cur = int(self.mundo.anio)
+                    if anio_cur > 0 and anio_cur % 25 == 0 and anio_cur != self._ultimo_anio_backup:
+                        self._ultimo_anio_backup = anio_cur
+                        try:
+                            persistence.guardar_backup_automatico(
+                                self.mundo, self.store, self.historia, directorio=self.backup_dir
+                            )
+                        except Exception as e_bk:
+                            print(f"[persistence] Backup automático omitido: {e_bk}", flush=True)
 
                 resto = self.tick_seconds - (time.monotonic() - inicio)
                 if resto > 0:
@@ -307,6 +325,9 @@ class Simulacion:
                 time.sleep(0.25)
         try:
             self.store.guardar_mundo(self.mundo)
+            persistence.guardar_backup_automatico(
+                self.mundo, self.store, self.historia, directorio=self.backup_dir
+            )
         except Exception:
             pass
 
@@ -413,6 +434,10 @@ class Simulacion:
         self._despertar.set()
         for t in self.hilos:
             t.join(timeout=5)
+        try:
+            self.tunel.detener()
+        except Exception:
+            pass
 
 
 def _biografia_procedural(ficha: dict[str, Any]) -> str:
@@ -655,15 +680,20 @@ class Handler(BaseHTTPRequestHandler):
             "application/json; charset=utf-8",
         )
 
-    def _leer_json_body(self) -> dict[str, Any]:
+    def _leer_raw_body(self, max_bytes: int = 20 * 1024 * 1024) -> bytes:
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if length <= 0 or length > 65536:
+        if length <= 0 or length > max_bytes:
+            return b""
+        return self.rfile.read(length)
+
+    def _leer_json_body(self) -> dict[str, Any]:
+        raw = self._leer_raw_body(65536)
+        if not raw:
             return {}
         try:
-            raw = self.rfile.read(length)
             data = json.loads(raw.decode("utf-8"))
             return data if isinstance(data, dict) else {}
         except Exception:
@@ -676,7 +706,66 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         ruta, params = self._parse_params()
+
+        if ruta == "/api/backup/import":
+            raw = self._leer_raw_body(25 * 1024 * 1024)
+            if not raw:
+                self._json({"ok": False, "error": "archivo vacío o demasiado grande"}, 400)
+                return
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "application/json" in ctype:
+                try:
+                    j = json.loads(raw.decode("utf-8"))
+                    b64 = str(j.get("bundle_b64") or "")
+                    if not b64:
+                        raise ValueError("falta bundle_b64")
+                    raw = base64.b64decode(b64)
+                except Exception as e:
+                    self._json({"ok": False, "error": f"JSON inválido: {e}"}, 400)
+                    return
+            try:
+                with SIM._lock:
+                    nuevo_mundo, meta = persistence.importar_bundle_bytes(
+                        raw, SIM.store, SIM.historia, directorio=SIM.backup_dir
+                    )
+                    SIM.mundo = nuevo_mundo
+                    SIM._era_previa = nuevo_mundo.era
+                    SIM._siglo_previo = nuevo_mundo.anio // 100
+                    SIM._ultimo_anio_backup = int(nuevo_mundo.anio)
+                    snap_new = nuevo_mundo.snapshot()
+                    SIM._snapshot = snap_new
+                SIM._emitir(snap_new)
+                quantum_oracle.actualizar_snap(nuevo_mundo.to_dict())
+                self._json(meta)
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 400)
+            return
+
         body = self._leer_json_body()
+
+        if ruta == "/api/tg/auth":
+            init_data = str(body.get("initData") or body.get("init_data") or "").strip()
+            client_ip = (self.client_address[0] if self.client_address else "")
+            if not init_data and client_ip in ("127.0.0.1", "::1"):
+                self._json({"ok": True, "modo": "local_preview"})
+                return
+            tok, _, _ = _cargar_credenciales_tg()
+            res_auth = tg_webapp.validar_init_data(init_data, tok)
+            if not res_auth:
+                self._json({"ok": False, "error": "initData inválido o expirado"}, 403)
+                return
+            self._json(res_auth)
+            return
+
+        if ruta == "/api/tg/webapp/tunnel":
+            accion = str(body.get("accion") or params.get("accion") or "").lower()
+            if accion == "start":
+                self._json(SIM.tunel.iniciar(registrar_en_tg=bool(body.get("registrar_menu", True))))
+            elif accion == "stop":
+                self._json(SIM.tunel.detener())
+            else:
+                self._json(SIM.tunel.estado())
+            return
 
         if ruta == "/api/events/trigger":
             dom = body.get("dominio") or params.get("dominio") or None
@@ -840,6 +929,42 @@ class Handler(BaseHTTPRequestHandler):
                     f"Boletín de Mundo Ranuk · Año {snap['anio']}", txt,
                     categoria="historia", tick=snap["tick"], anio=snap["anio"], importancia=92,
                 )
+            elif tipo == "linea_tiempo":
+                txt = history_book.construir_reporte_linea_tiempo(SIM.mundo, SIM.store, SIM.historia)
+                res = SIM.telegram.enviar_manual(
+                    f"Línea de Tiempo · Año {snap['anio']}", txt,
+                    categoria="historia", tick=snap["tick"], anio=snap["anio"], importancia=94,
+                )
+            elif tipo == "milenio":
+                txt = history_book.construir_reporte_milenio(SIM.mundo, SIM.store, SIM.historia, ai=SIM.ai)
+                res = SIM.telegram.enviar_manual(
+                    f"Últimos 1,000 años · Año {snap['anio']}", txt,
+                    categoria="historia", tick=snap["tick"], anio=snap["anio"], importancia=94,
+                )
+            elif tipo == "autoridad":
+                txt = history_book.construir_reporte_autoridad(SIM.mundo, SIM.store)
+                res = SIM.telegram.enviar_manual(
+                    f"Máxima Autoridad · Año {snap['anio']}", txt,
+                    categoria="politica", tick=snap["tick"], anio=snap["anio"], importancia=92,
+                )
+            elif tipo == "lugares":
+                txt = history_book.construir_reporte_lugares(SIM.mundo)
+                res = SIM.telegram.enviar_manual(
+                    f"Estado por Lugar · Año {snap['anio']}", txt,
+                    categoria="historia", tick=snap["tick"], anio=snap["anio"], importancia=92,
+                )
+            elif tipo == "dossier":
+                msgs = history_book.construir_dossier_completo(SIM.mundo, SIM.store, SIM.historia, ai=SIM.ai)
+                oks = []
+                for idx_m, m_html in enumerate(msgs, 1):
+                    r_m = SIM.telegram.enviar_manual(
+                        f"Dossier Milenario ({idx_m}/{len(msgs)}) · Año {snap['anio']}", m_html,
+                        categoria="historia", tick=snap["tick"], anio=snap["anio"], importancia=95,
+                    )
+                    oks.append(bool(r_m.get("ok")))
+                    if idx_m < len(msgs):
+                        time.sleep(0.35)
+                res = {"ok": all(oks), "enviados": sum(oks), "total": len(msgs)}
             elif tipo == "test":
                 txt = (
                     f"🔔 <b>Prueba de enlace — Mundo Ranuk v4</b>\n"
@@ -888,6 +1013,40 @@ class Handler(BaseHTTPRequestHandler):
                 self._responder(200, contenido, "text/html; charset=utf-8")
             except OSError:
                 self._responder(500, b"falta static/historia.html", "text/plain")
+            return
+
+        if ruta in ("/miniapp", "/miniapp.html"):
+            try:
+                with open(os.path.join(STATIC, "miniapp.html"), "rb") as f:
+                    contenido = f.read()
+                self._responder(200, contenido, "text/html; charset=utf-8")
+            except OSError:
+                self._responder(500, b"falta static/miniapp.html", "text/plain")
+            return
+
+        if ruta == "/api/backup/status":
+            self._json({
+                "backups": persistence.listar_backups(SIM.backup_dir),
+                "dir": SIM.backup_dir,
+            })
+            return
+
+        if ruta == "/api/backup/export":
+            with SIM._lock:
+                gz_bytes, meta = persistence.exportar_bundle_bytes(SIM.mundo, SIM.store, SIM.historia)
+            fname = f"Mundo_Ranuk_Anio_{meta['anio']}.ranukworld.json.gz"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/gzip")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("X-Ranuk-SHA256", str(meta.get("sha256", "")))
+            self.send_header("Content-Length", str(len(gz_bytes)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(gz_bytes)
+            return
+
+        if ruta == "/api/tg/webapp/status":
+            self._json(SIM.tunel.estado())
             return
 
         if ruta == "/api/history/book":
@@ -1135,12 +1294,26 @@ class Handler(BaseHTTPRequestHandler):
                 n for n in SIM.store.noticias(150)
                 if chronicle.es_importante(n["tipo"], int(n.get("importancia", 0)))
             ]
-            self._json({
-                "seccion": seccion,
-                "texto": chronicle.parte_del_dia(
+            mensajes_dossier: list[str] = []
+            if seccion == "linea_tiempo":
+                texto_out = history_book.construir_reporte_linea_tiempo(SIM.mundo, SIM.store, SIM.historia)
+            elif seccion == "milenio":
+                texto_out = history_book.construir_reporte_milenio(SIM.mundo, SIM.store, SIM.historia, ai=SIM.ai)
+            elif seccion == "autoridad":
+                texto_out = history_book.construir_reporte_autoridad(SIM.mundo, SIM.store)
+            elif seccion == "lugares":
+                texto_out = history_book.construir_reporte_lugares(SIM.mundo)
+            elif seccion == "dossier":
+                mensajes_dossier = history_book.construir_dossier_completo(SIM.mundo, SIM.store, SIM.historia, ai=SIM.ai)
+                texto_out = "\n\n────────────\n\n".join(mensajes_dossier)
+            else:
+                texto_out = chronicle.parte_del_dia(
                     snap, eventos, seccion,
                     {"aprendido": SIM.libreta.aprendido(), "resumen": SIM.libreta.resumen()},
-                ),
+                )
+            resp_res: dict[str, Any] = {
+                "seccion": seccion,
+                "texto": texto_out,
                 "resumen": chronicle.resumen_ejecutivo(snap),
                 "importantes": eventos[:12],
                 "ritmo": {
@@ -1148,7 +1321,10 @@ class Handler(BaseHTTPRequestHandler):
                     "anios_por_dia": round(cfg.anios_por_dia(SIM.tick_seconds)),
                 },
                 "snapshot": snap,
-            })
+            }
+            if mensajes_dossier:
+                resp_res["mensajes"] = mensajes_dossier
+            self._json(resp_res)
             return
 
         if ruta == "/api/news":
