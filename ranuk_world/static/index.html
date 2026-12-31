@@ -444,6 +444,11 @@
     <button class="btn" onclick="window._orbitarIzq && window._orbitarIzq()" title="Rotar izquierda (Q)">⟲</button>
     <button class="btn" onclick="window._orbitarDer && window._orbitarDer()" title="Rotar derecha (E)">⟳</button>
     <button class="btn" onclick="window._toggleVistaHorizontal && window._toggleVistaHorizontal()" title="Cambiar ángulo vertical">📐 Ángulo</button>
+    <select id="sel-calidad-3d" class="btn" style="background:rgba(12,20,34,0.85);padding:2px 6px;border-radius:7px" onchange="window._cambiarCalidad3D && window._cambiarCalidad3D(this.value)" title="Calidad gráfica 3D PBR">
+      <option value="ultra">✨ Ultra</option>
+      <option value="alto" selected>⚡ Alto</option>
+      <option value="fluido">📱 Fluido</option>
+    </select>
   </div>
 
   <!-- Barra Inferior -->
@@ -1002,15 +1007,24 @@ window.cambiarVista = async (vista) => {
     cont3d.style.display = 'block';
     try {
       if (!mod3D) {
-        mostrarToast('Cargando escena 3D interactiva...');
-        mod3D = await import('/js/mundo3d.js?v=50');
+        mostrarToast('Cargando motor 3D PBR v6.0...');
+        mod3D = await import('/js/mundo3d.js?v=61');
         mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
           externo: true,
           x: cx,
           y: cy,
-          mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas } : null,
+          mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas, elevacion: motor.elevacion } : null,
           snapshotInicial: ultimoSnap,
         });
+        window._cambiarCalidad3D = (n) => {
+          mod3D?.establecerCalidad3D?.(n);
+          try { $('sel-calidad-3d').value = n; } catch (_) {}
+          mostrarToast('Calidad 3D: ' + n.toUpperCase(), 1600);
+        };
+        try {
+          const g = localStorage.getItem('ranuk_calidad_3d') || (window.innerWidth < 640 ? 'fluido' : 'alto');
+          $('sel-calidad-3d').value = g;
+        } catch (_) {}
       } else {
         mod3D.reanudarMundo3D(cx, cy);
       }

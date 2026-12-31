@@ -1,9 +1,13 @@
 import * as THREE from './three.module.min.js';
-import { crearGestorObjetos3D } from './v5/world3d/objects3d.js?v=50';
-import { crearGestorFX3D, aplicarEstacion3D } from './v5/world3d/fx3d.js?v=50';
+import { crearGestorObjetos3D } from './v5/world3d/objects3d.js?v=60';
+import { crearGestorFX3D, aplicarEstacion3D } from './v5/world3d/fx3d.js?v=60';
+import { crearLibreriaPBR, construirEntornoIBL } from './v6/pbr_textures.js?v=61';
+import { crearTerrenoEsculpido3D } from './v6/terrain3d.js?v=61';
+import { crearEdificioPBR } from './v6/models3d.js?v=61';
+import { getWind, getWaveHeight, aplicarFlotabilidadBarco, crearMotorParticulasFisicas, crearSistemaResortes } from './v6/physics3d.js?v=61';
 
 // ============================================================
-// Mini-Mundo de Ranukita — Motor 3D Infinito y Procedural v7.0
+// Mini-Mundo de Ranukita — Motor 3D PBR + Físicas v6.0
 // ============================================================
 
 const TILE = 1;
@@ -79,9 +83,26 @@ function colorParaTile(t, x, y) {
 // ============================================================
 let scene, camera, renderer, raycaster, mouse;
 let contenedorEl, tooltipEl, etiquetasCiudadesEl;
-let mapa = null, ancho = 0, alto = 0, rios3D = [], biomas3D = null;
+let mapa = null, elevacion3D = null, ancho = 0, alto = 0, rios3D = [], biomas3D = null;
 let snap = null, tSnap = 0, msPorTick = 2000, versionMapaActual = -1;
 let ultimoSnapRecibido = 0;
+
+// Subsistemas v6.0 (PBR, Terreno Esculpido, Físicas y Calidad Adaptativa)
+let pbrLib = null;
+let terreno3D = null;
+let particulasFisicas = null;
+let resortes = null;
+let terrenoListoV6 = false;
+let primeraCargaEdificios = true;
+let calidad3D = (() => {
+  try {
+    const g = localStorage.getItem('ranuk_calidad_3d');
+    if (g === 'ultra' || g === 'alto' || g === 'fluido') return g;
+  } catch (_) {}
+  return (typeof window !== 'undefined' && window.innerWidth < 640) ? 'fluido' : 'alto';
+})();
+const chimeneasActivas = [];
+const _sunBaseOffset = new THREE.Vector3(24, 40, 18);
 
 // Grupos de la escena
 let meshesTerreno = {};
@@ -195,6 +216,39 @@ export function orbitarRelativo(dTheta, dPhi = 0) {
   camPhiGoal = Math.max(0.14, Math.min(Math.PI / 2 - 0.03, camPhiGoal + dPhi));
 }
 
+function _altura(wx, wz) {
+  if (terreno3D && terrenoListoV6) return terreno3D.getHeight(wx, wz);
+  const ix = Math.max(0, Math.min((ancho || 64) - 1, Math.floor(wx)));
+  const iy = Math.max(0, Math.min((alto || 40) - 1, Math.floor(wz)));
+  return ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO] ?? 0.5;
+}
+
+export function establecerCalidad3D(nivel) {
+  const n = (nivel === 'ultra' || nivel === 'alto' || nivel === 'fluido') ? nivel : 'alto';
+  calidad3D = n;
+  try { localStorage.setItem('ranuk_calidad_3d', n); } catch (_) {}
+  if (renderer) {
+    const pr = n === 'ultra' ? Math.min(2, window.devicePixelRatio || 1) : (n === 'alto' ? Math.min(1.5, window.devicePixelRatio || 1) : 1);
+    renderer.setPixelRatio(pr);
+    const conSombras = n !== 'fluido';
+    renderer.shadowMap.enabled = conSombras;
+    if (sunLight) {
+      sunLight.castShadow = conSombras;
+      const sz = n === 'ultra' ? 2048 : 1024;
+      if (sunLight.shadow.mapSize.x !== sz) {
+        sunLight.shadow.mapSize.set(sz, sz);
+        if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+      }
+    }
+  }
+  if (particulasFisicas) particulasFisicas.setCalidad(n);
+  if (mapa && terreno3D) {
+    buildTerrain();
+    actualizarEdificios();
+  }
+  return n;
+}
+
 export function recibirSnapshot3D(nuevoSnap, mapaData = null) {
   if (!iniciado3D) return;
   if (mapaData && mapaData.mapa) {
@@ -203,6 +257,7 @@ export function recibirSnapshot3D(nuevoSnap, mapaData = null) {
     alto = mapaData.alto || alto || 40;
     if (mapaData.rios) rios3D = mapaData.rios;
     if (mapaData.biomas) biomas3D = mapaData.biomas;
+    if (mapaData.elevacion) elevacion3D = mapaData.elevacion;
   }
   if (nuevoSnap) procesarSnapshot(nuevoSnap);
 }
@@ -238,13 +293,18 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   }
   actualizarPosCamara();
 
-  // 3. Renderer WebGL
+  // 3. Renderer WebGL con sombras suaves PCF y tone mapping ACES
   renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
-  renderer.setSize(rect.width, rect.height);
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-  renderer.shadowMap.enabled = false;
+  renderer.setSize(rect.width, rect.height, false);
+  const prInit = calidad3D === 'ultra' ? Math.min(2, window.devicePixelRatio || 1) : (calidad3D === 'alto' ? Math.min(1.5, window.devicePixelRatio || 1) : 1);
+  renderer.setPixelRatio(prInit);
+  renderer.shadowMap.enabled = calidad3D !== 'fluido';
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.06;
+  if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+  }
 
   if (!modoExterno3D) {
     const lienzoViejo = document.getElementById('lienzo');
@@ -265,20 +325,37 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   raycaster = new THREE.Raycaster();
   mouse = new THREE.Vector2();
 
-  // 4. Luces (soft CoC day: hemisphere + warm directional)
-  ambientLight = new THREE.AmbientLight(0xfff4e0, 0.75);
+  // 4. Luces + entorno IBL (PMREM procedural) + sombras suaves dinámicas
+  ambientLight = new THREE.AmbientLight(0xfff4e0, 0.36);
   scene.add(ambientLight);
 
-  hemiLight = new THREE.HemisphereLight(0xfff8e8, 0x4a8a48, 0.85);
+  hemiLight = new THREE.HemisphereLight(0xfff8e8, 0x4a8a48, 0.72);
   scene.add(hemiLight);
 
-  sunLight = new THREE.DirectionalLight(0xfff2cc, 1.15);
+  sunLight = new THREE.DirectionalLight(0xfff0cc, 1.55);
   sunLight.position.set(28, 48, 18);
+  sunLight.castShadow = calidad3D !== 'fluido';
+  const smSize = calidad3D === 'ultra' ? 2048 : 1024;
+  sunLight.shadow.mapSize.set(smSize, smSize);
+  sunLight.shadow.camera.near = 2;
+  sunLight.shadow.camera.far = 140;
+  sunLight.shadow.camera.left = -28;
+  sunLight.shadow.camera.right = 28;
+  sunLight.shadow.camera.top = 28;
+  sunLight.shadow.camera.bottom = -28;
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.035;
   scene.add(sunLight);
+  scene.add(sunLight.target);
 
   moonLight = new THREE.DirectionalLight(0x7090c0, 0.0);
   moonLight.position.set(-30, 45, -20);
   scene.add(moonLight);
+
+  pbrLib = crearLibreriaPBR(renderer);
+  const envTex = construirEntornoIBL(renderer);
+  if (envTex) scene.environment = envTex;
+  terreno3D = crearTerrenoEsculpido3D(scene, pbrLib);
 
   // 5. Grupos
   edificiosGroup = new THREE.Group();
@@ -296,13 +373,12 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   fxV5Group = new THREE.Group();
   scene.add(edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup, ambienteVivoGroup, objetosAleatoriosGroup, fxV5Group);
 
-  const alturaSueloEn = (wx, wz) => {
-    const ix = Math.max(0, Math.min((ancho || 64) - 1, Math.floor(wx)));
-    const iy = Math.max(0, Math.min((alto || 40) - 1, Math.floor(wz)));
-    return ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO] ?? 0.5;
-  };
-  gestorObjetos3D = crearGestorObjetos3D(objetosAleatoriosGroup, alturaSueloEn);
-  gestorFX3D = crearGestorFX3D(fxV5Group, alturaSueloEn);
+  particulasFisicas = crearMotorParticulasFisicas(particulasCoCGroup, _altura, getWind);
+  particulasFisicas.setCalidad(calidad3D);
+  resortes = crearSistemaResortes();
+
+  gestorObjetos3D = crearGestorObjetos3D(objetosAleatoriosGroup, _altura, pbrLib, { getWaveHeight, aplicarFlotabilidadBarco });
+  gestorFX3D = crearGestorFX3D(fxV5Group, _altura);
 
   crearAstros();
   crearAmbienteVivo3D();
@@ -360,6 +436,7 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
     alto = opts.mapaData.alto || 40;
     if (opts.mapaData.rios) rios3D = opts.mapaData.rios;
     if (opts.mapaData.biomas) biomas3D = opts.mapaData.biomas;
+    if (opts.mapaData.elevacion) elevacion3D = opts.mapaData.elevacion;
     if (opts.snapshotInicial) procesarSnapshot(opts.snapshotInicial);
   } else {
     cargarEstadoInicial();
@@ -385,11 +462,13 @@ function actualizarPosCamara() {
 }
 
 function onResize() {
-  if (!renderer || !contenedorEl) return;
-  const rect = contenedorEl.getBoundingClientRect();
-  camera.aspect = rect.width / rect.height;
+  if (!renderer || !contenedorEl || !camera) return;
+  const r = contenedorEl.getBoundingClientRect();
+  const w = Math.max(10, Math.min(window.innerWidth || r.width, r.width));
+  const h = Math.max(10, r.height);
+  camera.aspect = w / h || 1;
   camera.updateProjectionMatrix();
-  renderer.setSize(rect.width, rect.height);
+  renderer.setSize(w, h, false);
 }
 
 function onWheel(e) {
@@ -688,13 +767,19 @@ function procesarSnapshot(nuevo) {
   tSnap = performance.now();
 
   const fTerreno = (snap.version_mapa || 0) + '|' + ((snap.caminos || []).length) + '|' + ((snap.calles || []).length) + '|' + ((snap.lugares || []).length) + '|' + Math.floor((snap.indice_saber || 0)/15);
-  if (!meshesTerreno[PASTO] || fTerreno !== firmaTerrenoActual || (snap.version_mapa || 0) !== versionMapaActual) {
+  if (!terrenoListoV6 || fTerreno !== firmaTerrenoActual || (snap.version_mapa || 0) !== versionMapaActual) {
     firmaTerrenoActual = fTerreno;
     versionMapaActual = snap.version_mapa || 0;
     if (mapa) buildTerrain();
     else {
       fetch('/api/state').then(r => r.json()).then(d => {
-        if (d.mapa) { mapa = d.mapa; ancho = d.ancho; alto = d.alto; buildTerrain(); }
+        if (d.mapa) {
+          mapa = d.mapa; ancho = d.ancho; alto = d.alto;
+          if (d.elevacion) elevacion3D = d.elevacion;
+          if (d.rios) rios3D = d.rios;
+          if (d.biomas) biomas3D = d.biomas;
+          buildTerrain();
+        }
       }).catch(() => {});
     }
   }
@@ -727,7 +812,16 @@ function procesarSnapshot(nuevo) {
 
   if (gestorObjetos3D) gestorObjetos3D.sincronizar(snap.objetos_mundo || []);
   if (gestorFX3D) gestorFX3D.sincronizarInteracciones(snap.interacciones || []);
-  aplicarEstacion3D(snap.estacion || 'primavera', meshArboles, meshArbolesTop, hemiLight);
+  if (terreno3D && terrenoListoV6) {
+    terreno3D.aplicarEstacion(snap.estacion || 'primavera', hemiLight);
+  } else {
+    aplicarEstacion3D(snap.estacion || 'primavera', meshArboles, meshArbolesTop, hemiLight);
+  }
+  if (pbrLib) {
+    const horaN = snap.hora_dia !== undefined ? snap.hora_dia : 12;
+    const fNoche = (horaN >= 19 || horaN < 6) ? 1.0 : (horaN >= 17 || horaN < 8) ? 0.55 : 0.1;
+    pbrLib.actualizarVentanasNocturnas(fNoche);
+  }
 
   if (window.pintarHud) window.pintarHud(snap);
 
@@ -903,6 +997,11 @@ function actualizarHacesEventos3D() {
 // ============================================================
 function buildTerrain() {
   if (!mapa || !ancho || !alto) return;
+  if (terreno3D) {
+    terreno3D.construir(mapa, elevacion3D, biomas3D, rios3D, snap, calidad3D);
+    terrenoListoV6 = true;
+    return;
+  }
 
   for (const k of Object.keys(meshesTerreno)) {
     scene.remove(meshesTerreno[k]);
@@ -1249,18 +1348,24 @@ function actualizarEdificios() {
   banderasOndeantes.length = 0;
   cristalesFlotantes.length = 0;
   anillosResonancia.length = 0;
+  chimeneasActivas.length = 0;
 
   for (const e of edis) {
     const key = e.x + ',' + e.y;
     activos.add(key);
     let grp = edificiosMap.get(key);
-    if (!grp || grp.userData.tipoEdificio !== e.t || grp.userData.estiloEdificio !== (e.s || '')) {
+    const esNuevo = !grp;
+    const cambio = grp && (grp.userData.tipoEdificio !== e.t || grp.userData.estiloEdificio !== (e.s || '') || (grp.userData.nivel && Number(e.lv || 1) !== grp.userData.nivel));
+    if (esNuevo || cambio) {
       if (grp) edificiosGroup.remove(grp);
-      grp = crearEdificioProceduralUniversal(e, saber);
+      grp = pbrLib ? crearEdificioPBR(e, saber, pbrLib, colorHeraldico, hash, hashInt) : crearEdificioProceduralUniversal(e, saber);
       edificiosGroup.add(grp);
       edificiosMap.set(key, grp);
+      if (!primeraCargaEdificios && resortes) {
+        resortes.activarPopConstruccion(grp);
+      }
     }
-    const sueloH = ALTURA_SUELO[mapa?.[e.y]?.[e.x] ?? PASTO];
+    const sueloH = _altura(e.x, e.y);
     grp.position.set(e.x, sueloH, e.y);
 
     if (grp.userData.aspasMolino) aspasMolinos.push(grp.userData.aspasMolino);
@@ -1270,7 +1375,15 @@ function actualizarEdificios() {
     if (grp.userData.bandera) banderasOndeantes.push(grp.userData.bandera);
     if (grp.userData.cristal) cristalesFlotantes.push(grp.userData.cristal);
     if (grp.userData.anillo) anillosResonancia.push(grp.userData.anillo);
+    if (grp.userData.chimeneaPos) {
+      chimeneasActivas.push({
+        x: e.x + grp.userData.chimeneaPos.x * (grp.scale.x || 1),
+        y: sueloH + grp.userData.chimeneaPos.y * (grp.scale.y || 1),
+        z: e.y + grp.userData.chimeneaPos.z * (grp.scale.z || 1),
+      });
+    }
   }
+  primeraCargaEdificios = false;
 
   for (const [key, grp] of edificiosMap) {
     if (!activos.has(key)) {
@@ -1785,7 +1898,7 @@ function actualizarLucesNocturnas() {
 
   for (const l of snap.lugares) {
     if (!l.ciudad || l.caida) continue;
-    const sH = ALTURA_SUELO[mapa?.[l.y]?.[l.x] ?? PASTO] + 0.6;
+    const sH = _altura(l.x, l.y) + 0.6;
     const f1 = new THREE.Mesh(antorchaGeo, antorchaMat);
     f1.position.set(l.x + 0.6, sH, l.y + 0.6);
     lucesNocheGroup.add(f1);
@@ -1821,6 +1934,10 @@ function actualizarEfectosCombate() {
 // Partículas Físicas estilo Clash of Clans (Polvo, Chispas, Monedas)
 // ============================================================
 function spawnParticulaCoC(x, y, z, tipo) {
+  if (particulasFisicas) {
+    particulasFisicas.spawn(x, y, z, tipo);
+    return;
+  }
   if (!particulasCoCGroup || particulasCoC.length > 90) return;
   const geo = tipo === 'moneda' ? geoPartMoneda : tipo === 'chispa' ? geoPartChispa : geoPartPolvo;
   const mat = tipo === 'moneda' ? matPartMoneda : tipo === 'chispa' ? matPartChispa : matPartPolvo;
@@ -1885,7 +2002,13 @@ function disparaEfectoGeo(c) {
   }
   if (colores[c.tipo] && c.centro) {
     const [cx, cy] = c.centro;
-    const base = ALTURA_SUELO[mapa?.[cy]?.[cx] ?? PASTO];
+    const base = _altura(cx, cy);
+    if (resortes && (c.tipo === 'terremoto' || c.tipo === 'erupcion')) {
+      resortes.dispararOndaSismica(cx, cy, c.tipo === 'terremoto' ? 16 : 11, c.tipo === 'terremoto' ? 1.4 : 0.9, edificiosGroup);
+    }
+    if (particulasFisicas && (c.tipo === 'terremoto' || c.tipo === 'erupcion' || c.tipo === 'inundacion')) {
+      particulasFisicas.explosion(cx, cy, c.tipo === 'erupcion' ? 1.6 : 1.1, c.tipo === 'inundacion' ? 'agua' : 'escombro');
+    }
     const color = colores[c.tipo];
     const pilar = new THREE.Mesh(
       new THREE.CylinderGeometry(0.5, 0.9, 7, 8, 1, true),
@@ -2484,9 +2607,9 @@ function actualizarAmbienteVivo3D(dt) {
     b.ang += b.spd * dt;
     const x = cxM + Math.cos(b.ang) * b.rx;
     const z = czM + Math.sin(b.ang) * b.rz;
-    b.mesh.position.set(x, 0.30 + Math.sin(animTime * 2.4 + b.ang) * 0.04, z);
-    b.mesh.rotation.y = Math.atan2(-Math.sin(b.ang) * b.rx, Math.cos(b.ang) * b.rz);
-    b.mesh.rotation.z = Math.sin(animTime * 2.1 + b.ang) * 0.09;
+    const hdg = Math.atan2(-Math.sin(b.ang) * b.rx, Math.cos(b.ang) * b.rz);
+    b.mesh.rotation.y = hdg;
+    aplicarFlotabilidadBarco(b.mesh, x, z, animTime, dt, 0.24, snap?.clima || 'despejado', hdg);
   }
 }
 
@@ -2852,9 +2975,26 @@ function animate(time) {
   actualizarPosCamara();
   actualizarEfectosGeo(dt);
 
-  // 2. Animaciones continuas de Edificios
+  // Centrar frustum de sombras solares en camTarget (máxima nitidez donde mirás)
+  if (sunLight && sunLight.castShadow) {
+    sunLight.target.position.set(camTarget.x, 0, camTarget.z);
+    sunLight.position.set(camTarget.x + _sunBaseOffset.x, _sunBaseOffset.y, camTarget.z + _sunBaseOffset.z);
+    const half = Math.max(16, Math.min(44, camDist * 0.92));
+    if (Math.abs(sunLight.shadow.camera.right - half) > 2) {
+      sunLight.shadow.camera.left = -half;
+      sunLight.shadow.camera.right = half;
+      sunLight.shadow.camera.top = half;
+      sunLight.shadow.camera.bottom = -half;
+      sunLight.shadow.camera.updateProjectionMatrix();
+    }
+  }
+
+  const climaCur = snap?.clima || 'despejado';
+  const windNow = getWind(camTarget.x, camTarget.z, animTime, climaCur);
+
+  // 2. Animaciones continuas de Edificios (impulsadas por viento global)
   for (const aspas of aspasMolinos) {
-    aspas.rotation.z -= dt * 2.5;
+    aspas.rotation.z -= dt * (1.8 + windNow.speed * 1.4);
   }
   for (const rueda of ruedasAgua) {
     rueda.rotation.x += dt * 3.0;
@@ -2868,7 +3008,7 @@ function animate(time) {
     halo.rotation.z += dt * 1.2;
   }
   for (const bandera of banderasOndeantes) {
-    bandera.rotation.y = Math.sin(animTime * 4.0) * 0.25;
+    bandera.rotation.y = windNow.angle * 0.22 + Math.sin(animTime * (3.5 + windNow.speed * 2.2)) * (0.2 + windNow.speed * 0.08);
   }
   for (const cr of cristalesFlotantes) {
     cr.rotation.y += dt * 1.5;
@@ -2917,9 +3057,7 @@ function animate(time) {
       c.paso += dt * 1.5;
     }
 
-    const ix = Math.floor(Math.max(0, Math.min((ancho || 64) - 1, c.x)));
-    const iy = Math.floor(Math.max(0, Math.min((alto || 40) - 1, c.y)));
-    const baseH = ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO];
+    const baseH = _altura(c.x, c.y);
     const moving = dist > 0.04;
     const s = Math.sin(c.paso);
     const bob = moving ? Math.abs(s) * 0.14 : Math.sin(animTime * 2.4 + (c.x || 0)) * 0.028;
@@ -2948,13 +3086,31 @@ function animate(time) {
     }
   }
 
-  // 4b. Monedas CoC saltando ocasionalmente en mercados/caravanas + física parabólica
-  if (frameIndex % 22 === 0 && snap && snap.caravanas && snap.caravanas.length) {
-    const car = snap.caravanas[frameIndex % snap.caravanas.length];
-    spawnParticulaCoC(car.x, 0.8, car.y, 'moneda');
+  // 4b. Humo de chimeneas + hojas de otoño + monedas CoC + física balística real
+  if (particulasFisicas) {
+    if (chimeneasActivas.length > 0 && frameIndex % 18 === 0) {
+      const ch = chimeneasActivas[frameIndex % chimeneasActivas.length];
+      particulasFisicas.spawn(ch.x, ch.y, ch.z, 'humo');
+    }
+    if (snap?.estacion === 'otono' && frameIndex % 24 === 0) {
+      particulasFisicas.spawn(camTarget.x + (Math.random() - 0.5) * 26, 7.5 + Math.random() * 3, camTarget.z + (Math.random() - 0.5) * 20, 'hoja');
+    }
+    if (frameIndex % 22 === 0 && snap && snap.caravanas && snap.caravanas.length) {
+      const car = snap.caravanas[frameIndex % snap.caravanas.length];
+      particulasFisicas.spawn(car.x, _altura(car.x, car.y) + 0.5, car.y, 'moneda');
+    }
+    particulasFisicas.actualizar(dt, animTime, climaCur);
+  } else {
+    if (frameIndex % 22 === 0 && snap && snap.caravanas && snap.caravanas.length) {
+      const car = snap.caravanas[frameIndex % snap.caravanas.length];
+      spawnParticulaCoC(car.x, 0.8, car.y, 'moneda');
+    }
+    actualizarParticulasCoC(dt);
   }
-  actualizarParticulasCoC(dt);
-  if (meshArboles) {
+  if (resortes) resortes.actualizar(dt);
+  if (terreno3D && terrenoListoV6) {
+    terreno3D.actualizar(dt, animTime, climaCur);
+  } else if (meshArboles) {
     const sway = Math.sin(animTime * 1.45) * 0.032;
     meshArboles.position.x = sway;
     if (meshArbolesTop) meshArbolesTop.position.x = sway * 1.65;
@@ -2975,7 +3131,7 @@ function animate(time) {
   }
   actualizarAmbienteVivo3D(dt);
   if (gestorObjetos3D) {
-    gestorObjetos3D.actualizar(dt, animTime, spawnParticulaCoC);
+    gestorObjetos3D.actualizar(dt, animTime, spawnParticulaCoC, climaCur);
   } else {
     actualizarObjetosAleatorios3D(dt);
   }
@@ -2988,9 +3144,7 @@ function animate(time) {
     const cr = c.data;
     const dx = c.targetX - c.x, dy = c.targetY - c.y;
     const dist = Math.hypot(dx, dy);
-    const ix = Math.floor(Math.max(0, Math.min((ancho || 64) - 1, c.x)));
-    const iy = Math.floor(Math.max(0, Math.min((alto || 40) - 1, c.y)));
-    const baseH = ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO];
+    const baseH = _altura(c.x, c.y);
 
     if (c.mesh.userData.esVolador) {
       if (dist > 0.15) {
@@ -3050,9 +3204,7 @@ function animate(time) {
       c.y += (dy / dist) * paso;
       c.mesh.rotation.y = Math.atan2(dx, dy);
     }
-    const ix = Math.floor(Math.max(0, Math.min((ancho || 64) - 1, c.x)));
-    const iy = Math.floor(Math.max(0, Math.min((alto || 40) - 1, c.y)));
-    const baseH = ALTURA_SUELO[mapa?.[iy]?.[ix] ?? PASTO];
+    const baseH = _altura(c.x, c.y);
     c.mesh.position.set(c.x, baseH + 0.02, c.y);
   }
 
@@ -3121,7 +3273,7 @@ function animate(time) {
       for (let i = 0; i < ciudades.length; i++) {
         const l = ciudades[i];
         const el = etiquetasCiudadesEl.children[i];
-        const sueloH = ALTURA_SUELO[mapa?.[l.y]?.[l.x] ?? PASTO] + 2.2;
+        const sueloH = _altura(l.x, l.y) + 2.3;
         projVector.set(l.x, sueloH, l.y);
         projVector.project(camera);
 
