@@ -102,6 +102,14 @@ class TunnelManager:
     def cloudflared_disponible(self) -> bool:
         return bool(shutil.which("cloudflared"))
 
+    def debe_autoarrancar(self) -> bool:
+        if self.store is None:
+            return False
+        try:
+            return bool(self.store.leer_ajuste("webapp_autostart", False))
+        except Exception:
+            return False
+
     def estado(self) -> dict[str, Any]:
         with self._lock:
             activo_proc = self._proc is not None and self._proc.poll() is None
@@ -139,6 +147,11 @@ class TunnelManager:
                 return self.estado()
             self._proc = proc
             self._iniciado_ts = time.time()
+            if self.store is not None:
+                try:
+                    self.store.guardar_ajuste("webapp_autostart", True)
+                except Exception:
+                    pass
 
         # Leer stderr en hilo aparte sin bloquear jamás el servidor HTTP
         def _watch():
@@ -186,6 +199,7 @@ class TunnelManager:
             if self.store is not None:
                 try:
                     self.store.guardar_ajuste("webapp_public_url", "")
+                    self.store.guardar_ajuste("webapp_autostart", False)
                 except Exception:
                     pass
         return self.estado()

@@ -632,6 +632,7 @@
         <a class="action-btn ia" href="/miniapp" target="_blank" style="text-align:center;text-decoration:none">📱 Abrir Mini App</a>
         <button class="action-btn" id="btn-wa-tunnel" onclick="toggleTunnelWebApp()">🌐 Activar Túnel</button>
       </div>
+      <button class="action-btn" style="width:100%;margin-top:6px;background:rgba(100,200,240,0.16);border-color:rgba(100,200,240,0.45);color:#cfefff" onclick="enviarMenuInteractivoTG(this)">🎛 Enviar Menú Interactivo + Quick-Dock</button>
     </div>
 
     <div class="sec-title"><span>Historial de Despachos a Telegram</span><span id="tg-count">0</span></div>
@@ -1505,6 +1506,22 @@ window.toggleTunnelWebApp = async () => {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accion }),
   });
   setTimeout(cargarEstadoWebApp, 3500);
+};
+
+window.enviarMenuInteractivoTG = async (btn) => {
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳ Enviando menú a Telegram...';
+  try {
+    const r = await (await fetch('/api/telegram/menu', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vista: 'home', enviar_dock: true }),
+    })).json();
+    btn.textContent = r.ok ? '✅ Menú enviado a Telegram' : '⚠️ ' + (r.error || 'Error');
+  } catch (e) {
+    btn.textContent = '⚠️ Error de conexión';
+  }
+  setTimeout(() => { btn.disabled = false; btn.textContent = orig; }, 3000);
 };
 
 window.importarBackup = async (input) => {

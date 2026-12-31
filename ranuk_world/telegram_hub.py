@@ -226,18 +226,25 @@ class TelegramHub:
             f"<i>🗺 Mapa vivo: http://localhost:{cfg.PORT}</i>"
         )
 
-    def _post_telegram(self, html_msg: str) -> tuple[bool, str]:
+    def _post_telegram(
+        self,
+        html_msg: str,
+        reply_markup: dict[str, Any] | None = None,
+    ) -> tuple[bool, str]:
         if self.dry_run:
             return True, "dry_run"
         tok, cid, _ = _cargar_credenciales_tg()
         if not tok or not cid:
             return False, "sin credenciales TG_BOT_TOKEN/TG_CHAT_ID"
-        payload = json.dumps({
+        body: dict[str, Any] = {
             "chat_id": int(cid) if cid.lstrip("-").isdigit() else cid,
             "text": html_msg[:3900],
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
-        }).encode("utf-8")
+        }
+        if reply_markup:
+            body["reply_markup"] = reply_markup
+        payload = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             f"https://api.telegram.org/bot{tok}/sendMessage",
             data=payload,
@@ -291,7 +298,13 @@ class TelegramHub:
         msg_html = self.formatear_evento_html(ev, snap)
 
         def _enviar():
-            ok, det = self._post_telegram(msg_html)
+            kb = None
+            try:
+                from . import tg_menu
+                kb = tg_menu.build_quick_alert_keyboard(tg_menu.obtener_miniapp_url())
+            except Exception:
+                kb = None
+            ok, det = self._post_telegram(msg_html, reply_markup=kb)
             est = ("simulado" if self.dry_run else "enviado") if ok else "error"
             if not ok:
                 with self._lock:
@@ -312,9 +325,10 @@ class TelegramHub:
         tick: int = 0,
         anio: int = 0,
         importancia: int = 90,
+        reply_markup: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Envío directo a pedido del usuario desde el apartado Telegram de la UI."""
-        ok, det = self._post_telegram(cuerpo_html)
+        ok, det = self._post_telegram(cuerpo_html, reply_markup=reply_markup)
         est = ("simulado" if self.dry_run else "enviado") if ok else "error"
         if ok:
             with self._lock:

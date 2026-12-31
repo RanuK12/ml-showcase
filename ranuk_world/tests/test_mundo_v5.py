@@ -219,3 +219,88 @@ def test_tg_webapp_validacion_hmac():
     # Expirado debe fallar
     expirado = _firmar_init_data(tok, auth_date=int(time.time()) - 90000)
     assert tg_webapp.validar_init_data(expirado, tok, max_age_sec=3600) is None
+
+
+def test_tg_menu_paneles_y_keyboards():
+    from ranuk_world import tg_menu
+
+    snap_fake = {
+        "snapshot": {
+            "era": "Edad de Prueba",
+            "anio": 11567,
+            "estacion": "otono",
+            "poblacion": 180,
+            "rsi": 48,
+            "recursos": {"oro": 12500},
+            "visitantes": [{"nombre": "Ser"}],
+            "objetos_mundo": [{"nombre": "Barco"}],
+            "lider": {"nombre": "Tormar"},
+        },
+        "tick_segundos": 2.0,
+        "anios_por_dia": 1800,
+    }
+
+    for vista in ("home", "historia", "mundo", "poderes", "control"):
+        txt, kb = tg_menu.build_panel(vista, miniapp_url="", state_data=snap_fake)
+        assert isinstance(txt, str) and "MUNDO RANUK v5.0" in txt
+        assert isinstance(kb, dict) and "inline_keyboard" in kb
+        assert len(kb["inline_keyboard"]) >= 3
+
+    # Sin HTTPS: usa callback activar_miniapp; con HTTPS: usa web_app nativo
+    _, kb_local = tg_menu.build_panel("home", miniapp_url="", state_data=snap_fake)
+    assert kb_local["inline_keyboard"][0][0]["callback_data"] == "mundo:activar_miniapp"
+
+    wa = "https://demo.trycloudflare.com/miniapp"
+    _, kb_https = tg_menu.build_panel("home", miniapp_url=wa, state_data=snap_fake)
+    assert kb_https["inline_keyboard"][0][0]["web_app"]["url"] == wa
+
+    rk_local = tg_menu.build_reply_keyboard("")
+    assert rk_local["is_persistent"] is True and rk_local["resize_keyboard"] is True
+    assert rk_local["keyboard"][0][1]["text"] == "📱 Activar Mapa"
+
+    rk_https = tg_menu.build_reply_keyboard(wa)
+    assert rk_https["keyboard"][0][1]["web_app"]["url"] == wa
+
+    qk = tg_menu.build_quick_alert_keyboard(wa)
+    assert qk["inline_keyboard"][0][0]["web_app"]["url"] == wa
+    assert qk["inline_keyboard"][0][1]["callback_data"] == "mundo:menu:home"
+
+
+def test_server_endpoints_backup_now_y_tg_menu():
+    import threading
+    import urllib.request
+    from ranuk_world.server import crear_servidor
+
+    with tempfile.TemporaryDirectory() as tmp:
+        db = os.path.join(tmp, "srv.db")
+        httpd, sim = crear_servidor(port=0, tick_seconds=0.0, db_path=db, tg_dry_run=True)
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            # POST /api/backup/now
+            req_bk = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/backup/now",
+                data=b"{}", headers={"Content-Type": "application/json"}, method="POST",
+            )
+            with urllib.request.urlopen(req_bk, timeout=10) as r:
+                d_bk = json.loads(r.read())
+            assert d_bk["ok"] is True
+            assert os.path.isfile(d_bk["ruta_latest"])
+            assert d_bk["ruta_latest"].startswith(tmp)
+
+            # POST /api/telegram/menu (dry_run)
+            req_m = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/telegram/menu",
+                data=json.dumps({"vista": "home", "enviar_dock": True, "dry_run": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json"}, method="POST",
+            )
+            with urllib.request.urlopen(req_m, timeout=10) as r:
+                d_m = json.loads(r.read())
+            assert d_m["ok"] is True
+            assert d_m["dock_ok"] is True
+            assert d_m["hub_ok"] is True
+        finally:
+            httpd.shutdown()
+            sim.parar()
+            httpd.server_close()

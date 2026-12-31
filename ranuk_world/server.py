@@ -17,7 +17,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from . import aprendizaje, chronicle, config as cfg, demiurge, history_book, persistence, stats, tg_webapp
+from . import aprendizaje, chronicle, config as cfg, demiurge, history_book, persistence, stats, tg_menu, tg_webapp
 from .ai_brain import AIBrain
 from .events import DOMINIOS, combinaciones_teoricas
 from .quantum_sim import oracle as quantum_oracle
@@ -421,6 +421,12 @@ class Simulacion:
             self.hilos.append(t)
         quantum_oracle.actualizar_snap(self.mundo.to_dict())
         quantum_oracle.arrancar()
+        if not self.telegram.dry_run and self.tunel.debe_autoarrancar():
+            threading.Thread(
+                target=lambda: self.tunel.iniciar(registrar_en_tg=True),
+                daemon=True,
+                name="webapp-autostart",
+            ).start()
 
     def cambiar_ritmo(self, segundos: float) -> float:
         segundos = max(cfg.RITMO_MIN, min(cfg.RITMO_MAX, float(segundos)))
@@ -742,6 +748,34 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         body = self._leer_json_body()
+
+        if ruta == "/api/backup/now":
+            try:
+                with SIM._lock:
+                    meta = persistence.guardar_backup_automatico(
+                        SIM.mundo, SIM.store, SIM.historia, directorio=SIM.backup_dir
+                    )
+                self._json({"ok": True, **meta})
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if ruta == "/api/telegram/menu":
+            dry = bool(SIM.telegram.dry_run or body.get("dry_run"))
+            accion = str(body.get("accion") or "").strip()
+            cid = body.get("chat_id") or None
+            mid = body.get("message_id") or None
+            try:
+                if accion:
+                    res = tg_menu.ejecutar_accion(accion, chat_id=cid, message_id=mid, send=True, dry_run=dry)
+                else:
+                    vista = str(body.get("vista") or "home")
+                    enviar_dock = bool(body.get("enviar_dock", True))
+                    res = tg_menu.enviar_menu_completo(chat_id=cid, vista=vista, enviar_dock=enviar_dock, dry_run=dry)
+                self._json(res, 200 if res.get("ok") else 500)
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 500)
+            return
 
         if ruta == "/api/tg/auth":
             init_data = str(body.get("initData") or body.get("init_data") or "").strip()
