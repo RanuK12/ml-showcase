@@ -442,7 +442,7 @@ class Simulacion:
         for t in self.hilos:
             t.join(timeout=5)
         try:
-            self.tunel.detener()
+            self.tunel.detener(desactivar_autostart=False)
         except Exception:
             pass
 

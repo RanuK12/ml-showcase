@@ -150,6 +150,7 @@
 </div>
 
 <div id="map-fab">
+  <button class="fab" id="btn-sub-mob" onclick="toggleCapaMob()" title="Subsuelo">🕳️</button>
   <button class="fab" onclick="centrarMapa()" title="Centrar">⌖</button>
   <button class="fab" onclick="seguirLider()" title="Líder">👑</button>
   <button class="fab" onclick="zoomPaso(1.3)" title="Acercar">＋</button>
@@ -192,6 +193,7 @@ function haptic(kind = 'light') {
 
 const $ = id => document.getElementById(id);
 let vista = '2d';
+let capaMob = 'superficie';
 let mod3D = null;
 let ultimoSnap = null;
 let tabActual = 'mapa';
@@ -213,8 +215,17 @@ if (tg && tg.initData) {
 }
 
 const motor = new MotorVectorial($('lienzo'), {
-  onSnapshot(s) {
+  onSnapshot(s, fullState) {
     ultimoSnap = s;
+    if (fullState?.subsuelo) motor.setSubsuelo(fullState.subsuelo);
+    if (fullState?.minerales_mapa) { motor.mineralesMapa = fullState.minerales_mapa; window.__ranukMinerales = fullState.minerales_mapa; }
+    const vs = s.subsuelo_resumen?.version_subsuelo;
+    if (vs !== undefined && motor.subsuelo && vs !== motor.subsuelo.version_subsuelo) {
+      fetch('/api/underground').then(r => r.json()).then(sub => {
+        motor.setSubsuelo(sub);
+        if (mod3D?.establecerSubsuelo3D) mod3D.establecerSubsuelo3D(sub);
+      }).catch(() => {});
+    }
     const est = s.estacion_info ? `${s.estacion_info.icono}` : ({ primavera:'🌸', verano:'☀️', otono:'🍂', invierno:'❄️' }[s.estacion || 'primavera'] || '🌸');
     $('hud-title').textContent = `${s.era || 'Primera Edad'}`;
     const subP = s.subsuelo_resumen?.porcentaje_descubierto;
@@ -222,7 +233,10 @@ const motor = new MotorVectorial($('lienzo'), {
     $('p-pob').textContent = `👥 ${s.poblacion}`;
     const oro = Math.round((s.recursos || {}).oro || 0);
     $('p-oro').textContent = `🪙 ${oro >= 1000 ? (oro/1000).toFixed(1)+'k' : oro}`;
-    if (vista === '3d' && mod3D?.recibirSnapshot3D) mod3D.recibirSnapshot3D(s);
+    if (vista === '3d' && mod3D?.recibirSnapshot3D) {
+      const mData = fullState?.mapa ? { mapa: fullState.mapa, ancho: fullState.ancho, alto: fullState.alto, minerales_mapa: fullState.minerales_mapa, subsuelo: fullState.subsuelo } : null;
+      mod3D.recibirSnapshot3D(s, mData);
+    }
   },
   onSelect(hit) {
     haptic('light');
@@ -271,9 +285,10 @@ window.toggle3D = async () => {
       mod3D = await import('/js/mundo3d.js?v=71');
       mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
         externo: true, x: motor.cam.x, y: motor.cam.y,
-        mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas, elevacion: motor.elevacion } : null,
+        mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas, elevacion: motor.elevacion, minerales_mapa: motor.mineralesMapa, subsuelo: motor.subsuelo } : null,
         snapshotInicial: ultimoSnap,
       });
+      if (capaMob === 'subsuelo') mod3D.establecerCapa3D?.('subsuelo');
     } else {
       mod3D.reanudarMundo3D(motor.cam.x, motor.cam.y);
     }
@@ -288,6 +303,17 @@ window.toggle3D = async () => {
   }
 };
 
+window.toggleCapaMob = () => {
+  haptic('medium');
+  capaMob = capaMob === 'superficie' ? 'subsuelo' : 'superficie';
+  $('btn-sub-mob').textContent = capaMob === 'subsuelo' ? '🌍' : '🕳️';
+  motor.setCapaMapa(capaMob);
+  if (mod3D?.establecerCapa3D) {
+    if (motor.subsuelo) mod3D.establecerSubsuelo3D?.(motor.subsuelo);
+    mod3D.establecerCapa3D(capaMob);
+  }
+  toast(capaMob === 'subsuelo' ? '🕳️ Subsuelo' : '🌍 Superficie');
+};
 window.centrarMapa = () => { haptic('light'); if (vista === '3d' && window._recentrar) window._recentrar(); else motor.recentrar(); };
 window.seguirLider = () => { haptic('light'); if (vista === '3d' && window._seguirLider) window._seguirLider(); else motor.seguir('lider'); };
 window.zoomPaso = (f) => { haptic('light'); if (vista === '3d') (f > 1 ? window._zoomIn?.() : window._zoomOut?.()); else motor.zoomRel(f); };

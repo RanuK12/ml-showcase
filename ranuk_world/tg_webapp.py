@@ -83,6 +83,16 @@ def registrar_menu_button(url_https: str, texto: str = "🌍 Mapa") -> dict[str,
         return {"ok": False, "error": str(e)}
 
 
+def _buscar_cloudflared() -> str | None:
+    found = shutil.which("cloudflared")
+    if found:
+        return found
+    for cand in ("/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared"):
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
 class TunnelManager:
     """Supervisa opcionalmente un túnel HTTPS `cloudflared` para abrir /miniapp desde el celular."""
 
@@ -90,6 +100,7 @@ class TunnelManager:
         self.store = store
         self._lock = threading.Lock()
         self._proc: subprocess.Popen | None = None
+        self._deteniendo: bool = False
         self._url: str = os.environ.get("RANUK_WORLD_PUBLIC_URL", "").strip().rstrip("/")
         if not self._url and store is not None:
             saved = store.leer_ajuste("webapp_public_url", "")
@@ -100,7 +111,7 @@ class TunnelManager:
         self._menu_actualizado: bool = False
 
     def cloudflared_disponible(self) -> bool:
-        return bool(shutil.which("cloudflared"))
+        return bool(_buscar_cloudflared())
 
     def debe_autoarrancar(self) -> bool:
         if self.store is None:
@@ -128,10 +139,11 @@ class TunnelManager:
         with self._lock:
             if self._proc is not None and self._proc.poll() is None and self._url:
                 return self.estado()
-            bin_cf = shutil.which("cloudflared")
+            bin_cf = _buscar_cloudflared()
             if not bin_cf:
                 self._ultimo_error = "cloudflared no está instalado"
                 return self.estado()
+            self._deteniendo = False
             self._ultimo_error = ""
             self._menu_actualizado = False
             self._url = ""
@@ -178,12 +190,18 @@ class TunnelManager:
             with self._lock:
                 if self._proc is proc:
                     self._proc = None
+                reintentar = (not self._deteniendo) and self.debe_autoarrancar()
+            if reintentar:
+                time.sleep(6)
+                if not self._deteniendo and self.debe_autoarrancar():
+                    self.iniciar(registrar_en_tg=registrar_en_tg)
 
         threading.Thread(target=_watch, daemon=True).start()
         return self.estado()
 
-    def detener(self) -> dict[str, Any]:
+    def detener(self, desactivar_autostart: bool = True) -> dict[str, Any]:
         with self._lock:
+            self._deteniendo = True
             if self._proc is not None and self._proc.poll() is None:
                 try:
                     self._proc.terminate()
@@ -196,7 +214,7 @@ class TunnelManager:
             self._proc = None
             self._url = ""
             self._menu_actualizado = False
-            if self.store is not None:
+            if desactivar_autostart and self.store is not None:
                 try:
                     self.store.guardar_ajuste("webapp_public_url", "")
                     self.store.guardar_ajuste("webapp_autostart", False)

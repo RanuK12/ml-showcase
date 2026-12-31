@@ -373,3 +373,23 @@ def test_creacion_continua_fauna_y_objetos():
         m.tick = k * 96
         world_objects.asegurar_y_mover_objetos(m)
     assert len(m.objetos_mundo) >= objs_ini
+
+
+def test_tunel_detener_sin_desactivar_autostart(tmp_path):
+    """Un reinicio del servidor NO debe apagar permanentemente webapp_autostart."""
+    from ranuk_world import tg_webapp
+    from ranuk_world.store import Store
+
+    st = Store(str(tmp_path / "tunel.db"))
+    st.guardar_ajuste("webapp_autostart", True)
+    st.guardar_ajuste("webapp_public_url", "https://ejemplo.trycloudflare.com")
+    tm = tg_webapp.TunnelManager(st)
+    assert tm.debe_autoarrancar() is True
+
+    # Reinicio controlado: preserva autostart
+    tm.detener(desactivar_autostart=False)
+    assert tm.debe_autoarrancar() is True
+
+    # Apagado explícito por usuario: sí desactiva autostart
+    tm.detener(desactivar_autostart=True)
+    assert tm.debe_autoarrancar() is False
