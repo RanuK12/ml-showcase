@@ -123,14 +123,14 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
   const root = new THREE.Group();
   scene.add(root);
 
-  let ancho = 64, alto = 40;
+  let ancho = 96, alto = 60;
   let H = null;
   let meshTerreno = null, texSplat = null;
   let meshOceano = null;
   let oceanUniforms = {
     uTime: { value: 0 },
     uWaveAmp: { value: 0.85 },
-    uCenter: { value: new THREE.Vector2(31.5, 19.5) },
+    uCenter: { value: new THREE.Vector2(47.5, 29.5) },
   };
   let meshTroncos = null, meshPinos = null, meshPinosTop = null, meshRobles = null;
   let meshMontanasBase = null, meshMontanasPicos = null, meshMontanasNieve = null, meshRocasCosta = null;
@@ -366,7 +366,7 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
     root.add(meshOceano);
   }
 
-  function _construirBosquesYMontanas(mapa, biomas) {
+  function _construirBosquesYMontanas(mapa, biomas, snap) {
     const dummy = new THREE.Object3D();
     const pines = [], oaks = [], mountains = [], shoreRocks = [];
 
@@ -487,6 +487,12 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
         }
         const r = _hash(x, y, 23), r2 = _hash(x, y, 31), r3 = _hash(x, y, 47);
         const esVolcan = biomas?.[y]?.[x] === 'volcan';
+        const minTipo = (snap?.minerales_mapa || (typeof window !== 'undefined' ? window.__ranukMinerales : null) || {})[`${x},${y}`] || '';
+        const MIN_COL = {
+          granito: 0x8d939e, basalto_volcanico: 0x3d3a45, hierro_ocre: 0xa65b3c,
+          cobre_jade: 0x4b997a, oro_cuarzo: 0xd8b24c, cristal_aeter: 0x6ac8f5, marmol_blanco: 0xe6e4dc,
+        };
+        const baseColorMin = MIN_COL[minTipo] || (esVolcan ? 0x524248 : 0x7b8594);
         const altPico = 1.25 + vecM * 0.26 + r * 1.28;
         const baseY = Math.max(1.18, getHeight(x, y) - 0.18);
         const ox = x + (r2 - 0.5) * 0.24, oz = y + (r3 - 0.5) * 0.24;
@@ -498,7 +504,7 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
           dummy.scale.set(0.88 + r * 0.42, 0.55 + altPico * 0.28, 0.88 + r2 * 0.42);
           dummy.updateMatrix();
           meshMontanasBase.setMatrixAt(bIdx, dummy.matrix);
-          meshMontanasBase.setColorAt(bIdx, new THREE.Color(esVolcan ? 0x524248 : (k === 0 ? 0x767f8e : 0x868f9e)));
+          meshMontanasBase.setColorAt(bIdx, new THREE.Color(baseColorMin));
           bIdx++;
         }
 
@@ -507,7 +513,7 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
         dummy.scale.set(1.0 + r * 0.40, altPico, 0.96 + r3 * 0.40);
         dummy.updateMatrix();
         meshMontanasPicos.setMatrixAt(pIdx, dummy.matrix);
-        meshMontanasPicos.setColorAt(pIdx, new THREE.Color(esVolcan ? 0x5c484e : (vecM >= 5 ? 0x8e98a8 : 0x7b8594)));
+        meshMontanasPicos.setColorAt(pIdx, new THREE.Color(baseColorMin));
         pIdx++;
 
         if (altPico > 1.95 || esVolcan) {
@@ -521,9 +527,9 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
         }
       }
       meshMontanasBase.count = bIdx; meshMontanasPicos.count = pIdx; meshMontanasNieve.count = nIdx;
-      meshMontanasBase.instanceMatrix.needsUpdate = true; meshMontanasBase.instanceColor.needsUpdate = true;
-      meshMontanasPicos.instanceMatrix.needsUpdate = true; meshMontanasPicos.instanceColor.needsUpdate = true;
-      meshMontanasNieve.instanceMatrix.needsUpdate = true; meshMontanasNieve.instanceColor.needsUpdate = true;
+      meshMontanasBase.instanceMatrix.needsUpdate = true; if (meshMontanasBase.instanceColor) meshMontanasBase.instanceColor.needsUpdate = true;
+      meshMontanasPicos.instanceMatrix.needsUpdate = true; if (meshMontanasPicos.instanceColor) meshMontanasPicos.instanceColor.needsUpdate = true;
+      meshMontanasNieve.instanceMatrix.needsUpdate = true; if (meshMontanasNieve.instanceColor) meshMontanasNieve.instanceColor.needsUpdate = true;
       root.add(meshMontanasBase, meshMontanasPicos, meshMontanasNieve);
     }
 
@@ -651,7 +657,7 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
     root.add(meshTerreno);
 
     _construirOceano();
-    _construirBosquesYMontanas(mapa, biomas);
+    _construirBosquesYMontanas(mapa, biomas, snap);
     _construirRios(rios, mapa);
     _construirCaminosYPlazas(snap, mapa);
   }
@@ -677,12 +683,19 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
   }
 
   function aplicarEstacion(estacion, hemiLight) {
+    const key = (typeof estacion === 'object' && estacion) ? (estacion.id || estacion.base || 'primavera') : (estacion || 'primavera');
     const pal = {
-      primavera: { tree: 0xffffff, hemi: 0xfff8ec, ground: 0x56b058, terrain: 0xffffff },
-      verano:    { tree: 0xf6ffea, hemi: 0xfff2cc, ground: 0x4aa648, terrain: 0xfffbe8 },
-      otono:     { tree: 0xf2ae64, hemi: 0xffd5a2, ground: 0x9c7242, terrain: 0xf5e2cc },
-      invierno:  { tree: 0xcbe6ff, hemi: 0xdcf0ff, ground: 0x9ab4cf, terrain: 0xddeeff },
-    }[estacion] || { tree: 0xffffff, hemi: 0xfff8ec, ground: 0x56b058, terrain: 0xffffff };
+      primavera:         { tree: 0xffffff, hemi: 0xfff8ec, ground: 0x56b058, terrain: 0xffffff },
+      verano:            { tree: 0xf6ffea, hemi: 0xfff2cc, ground: 0x4aa648, terrain: 0xfffbe8 },
+      otono:             { tree: 0xf2ae64, hemi: 0xffd5a2, ground: 0x9c7242, terrain: 0xf5e2cc },
+      invierno:          { tree: 0xcbe6ff, hemi: 0xdcf0ff, ground: 0x9ab4cf, terrain: 0xddeeff },
+      floracion_esporas: { tree: 0x7cf5c4, hemi: 0xccffe8, ground: 0x3da878, terrain: 0xd8fff0 },
+      estio_ceniza:      { tree: 0xb8866c, hemi: 0xffbfa0, ground: 0x8a5b46, terrain: 0xe6c8ba },
+      bruma_violeta:     { tree: 0xcba8ff, hemi: 0xe0c8ff, ground: 0x6f589e, terrain: 0xe6daff },
+      escarcha_cristal:  { tree: 0x9ee8ff, hemi: 0xcdf6ff, ground: 0x6c9eb8, terrain: 0xd6f4ff },
+      espejo_invertido:  { tree: 0xffa8df, hemi: 0xffd8f0, ground: 0x9e5d8c, terrain: 0xffe4f5 },
+      calma_aurea:       { tree: 0xffe696, hemi: 0xfff4c2, ground: 0x968e42, terrain: 0xfff7dc },
+    }[key] || { tree: 0xffffff, hemi: 0xfff8ec, ground: 0x56b058, terrain: 0xffffff };
     if (pbr.materials.foliage) pbr.materials.foliage.color.setHex(pal.tree);
     if (meshTerreno?.material) meshTerreno.material.color.setHex(pal.terrain);
     if (hemiLight) { hemiLight.color.setHex(pal.hemi); hemiLight.groundColor.setHex(pal.ground); }
@@ -697,5 +710,5 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
     scene.remove(root);
   }
 
-  return { construir, getHeight, getNormal, actualizar, aplicarEstacion, getArbolesMeshes, dispose };
+  return { construir, getHeight, getNormal, actualizar, aplicarEstacion, getArbolesMeshes, dispose, root };
 }

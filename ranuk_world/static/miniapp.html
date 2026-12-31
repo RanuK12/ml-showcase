@@ -174,7 +174,7 @@
 </nav>
 
 <script type="module">
-import { MotorVectorial } from '/js/mundo_vector.js?v=51';
+import { MotorVectorial } from '/js/mundo_vector.js?v=70';
 
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) {
@@ -215,9 +215,10 @@ if (tg && tg.initData) {
 const motor = new MotorVectorial($('lienzo'), {
   onSnapshot(s) {
     ultimoSnap = s;
-    const est = { primavera:'🌸', verano:'☀️', otono:'🍂', invierno:'❄️' }[s.estacion || 'primavera'] || '🌸';
+    const est = s.estacion_info ? `${s.estacion_info.icono}` : ({ primavera:'🌸', verano:'☀️', otono:'🍂', invierno:'❄️' }[s.estacion || 'primavera'] || '🌸');
     $('hud-title').textContent = `${s.era || 'Primera Edad'}`;
-    $('hud-sub').textContent = `${est} Año ${s.anio} · RSI ${Math.round(s.rsi ?? 50)}`;
+    const subP = s.subsuelo_resumen?.porcentaje_descubierto;
+    $('hud-sub').textContent = `${est} Año ${s.anio}${typeof subP === 'number' ? ` · 🕳️ ${subP.toFixed(1)}%` : ''}`;
     $('p-pob').textContent = `👥 ${s.poblacion}`;
     const oro = Math.round((s.recursos || {}).oro || 0);
     $('p-oro').textContent = `🪙 ${oro >= 1000 ? (oro/1000).toFixed(1)+'k' : oro}`;
@@ -267,7 +268,7 @@ window.toggle3D = async () => {
     cont3d.style.display = 'block';
     if (!mod3D) {
       toast('Cargando 3D…');
-      mod3D = await import('/js/mundo3d.js?v=66');
+      mod3D = await import('/js/mundo3d.js?v=71');
       mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
         externo: true, x: motor.cam.x, y: motor.cam.y,
         mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas, elevacion: motor.elevacion } : null,

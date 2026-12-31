@@ -68,3 +68,18 @@ def enriquecer_ciudades(mundo: Any) -> None:
         c["estado_ciudad"] = estado
         c["arcos_locales"] = arcos_aqui[:2]
         c["objetos_locales"] = obj_aqui[:2]
+
+        # v7.0: clan dominante, reconstrucción activa, tecnología y balanza comercial
+        if ags:
+            cl_top = Counter(getattr(a, "clan", "") for a in ags if getattr(a, "clan", "")).most_common(1)
+            c["clan_dominante"] = cl_top[0][0] if cl_top else ""
+        else:
+            c["clan_dominante"] = ""
+        zonas_rec = getattr(mundo, "zonas_reconstruccion", []) or []
+        c["en_reconstruccion"] = any(
+            z.get("ciudad") == nom and z.get("estado") in ("en_escombros", "reconstruyendo") for z in zonas_rec
+        )
+        c.setdefault("tecnologia", 28.0)
+        c.setdefault("nivel_tec", "Artesanal")
+        c.setdefault("balanza_comercial", 0.0)
+        c.setdefault("minerales_locales", [])

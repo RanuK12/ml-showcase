@@ -340,6 +340,59 @@ export function crearEdificioPBR(e, saber, pbr, colorHeraldicoFn, hashFn, hashIn
   const sc = 0.90 + (nivel - 1) * 0.11;
   grp.scale.set(sc, sc, sc);
   grp.userData.baseScale = { x: sc, y: sc, z: sc };
+
+  // v7.0: envejecimiento, deterioro, pátinas y andamios de reconstrucción (usa materiales PBR cacheados)
+  const cond = String(e.cond || 'impecable');
+  const pat = String(e.pat || '');
+  grp.userData.condicion = cond;
+  grp.userData.patina = pat;
+  if (cond === 'deteriorado') {
+    grp.rotation.z = (r0 - 0.5) * 0.14;
+    grp.rotation.x = (r1 - 0.5) * 0.08;
+    const matDesg = pbr.obtenerMaterialTintado('mountainRock', 0x625d5a);
+    grp.traverse((n) => {
+      if (n.isMesh && !n.userData.esPatina && r0 > 0.25 && n.material !== matWin) n.material = matDesg;
+    });
+  } else if (cond === 'desgastado') {
+    grp.rotation.z = (r0 - 0.5) * 0.06;
+  }
+  if (cond === 'en_obra' || pat === 'en_obra') {
+    // Andamios de madera alrededor de ruinas en reconstrucción
+    const matAnd = pbr.materials.woodPlanks;
+    for (const [px, pz] of [[-0.44, -0.44], [0.44, -0.44], [-0.44, 0.44], [0.44, 0.44]]) {
+      const poste = _mesh(_cyl(0.035, 0.035, 0.95, 5), matAnd, px, 0.46, pz, false, false);
+      poste.userData.esPatina = true;
+      grp.add(poste);
+    }
+    const barra = _mesh(_box(0.94, 0.06, 0.06), matAnd, 0, 0.68, 0.44, false, false);
+    barra.userData.esPatina = true;
+    grp.add(barra);
+  }
+  if (pat === 'musgoso' || pat === 'enredaderas') {
+    const matMusgo = pbr.obtenerMaterialTintado('foliage', pat === 'musgoso' ? 0x3b8a42 : 0x2d6e35);
+    const m1 = _mesh(_ico(0.18), matMusgo, 0.28, 0.18, 0.30, false, false);
+    const m2 = _mesh(_ico(0.14), matMusgo, -0.26, 0.28, -0.26, false, false);
+    m1.userData.esPatina = true; m2.userData.esPatina = true;
+    grp.add(m1, m2);
+  } else if (pat === 'cristalino' || pat === 'encantado') {
+    const cHex = pat === 'cristalino' ? 0x7cf0ff : 0xc084ff;
+    const matCr = pbr.obtenerMaterialTintado('crystal', cHex, { emissive: cHex, emissiveIntensity: 0.78 });
+    const c1 = _mesh(_octa(0.14), matCr, 0.24, 0.72, 0.20, false, false);
+    c1.userData.esPatina = true;
+    grp.add(c1);
+  } else if (pat === 'dorado' || pat === 'renacido') {
+    const g1 = _mesh(_octa(0.11), pbr.materials.roofGold, 0, 0.95, 0, false, false);
+    g1.userData.esPatina = true;
+    grp.add(g1);
+  } else if (pat === 'torcido') {
+    grp.rotation.z += (r0 > 0.5 ? 0.16 : -0.16);
+  } else if (pat === 'ceniciento') {
+    const matCen = pbr.obtenerMaterialTintado('mountainRock', 0x554d4a);
+    const cz = _mesh(_box(0.55, 0.08, 0.55), matCen, 0, 0.04, 0, false, false);
+    cz.userData.esPatina = true;
+    grp.add(cz);
+  }
+
   grp.traverse((node) => {
     if (node !== grp) node.userData = Object.assign(node.userData || {}, { tipo: 'edificio', data: e });
   });

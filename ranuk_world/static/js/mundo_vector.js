@@ -11,7 +11,7 @@ import {
   dibujarRutasMaritimas2D,
   dibujarObjetosMundo2D,
   dibujarInteracciones2D,
-} from './v5/atlas2d/v5_layers.js?v=50';
+} from './v5/atlas2d/v5_layers.js?v=70';
 import { escudoSVG } from './vectores_svg.js';
 
 const AGUA = 0, ARENA = 1, PASTO = 2, BOSQUE = 3, PIEDRA = 4, MONTANA = 5;
@@ -83,10 +83,13 @@ export class MotorVectorial {
     this.biomas = null;
     this.rios = [];
     this.fertilidad = null;
-    this.ancho = 64;
-    this.alto = 40;
+    this.ancho = 96;
+    this.alto = 60;
     this.snap = null;
     this.versionMapa = -1;
+    this.capaMapa = 'superficie';
+    this.subsuelo = null;
+    this.mineralesMapa = {};
 
     // Capas vectoriales configurables desde la UI
     this.capas = {
@@ -186,6 +189,66 @@ export class MotorVectorial {
     if (!['auto', 'mouse', 'trackpad'].includes(modo)) return;
     this.modoControl = modo;
     try { localStorage.setItem('ranuk_control_mode', modo); } catch (_) {}
+  }
+
+  setCapaMapa(capa) {
+    this.capaMapa = capa === 'subsuelo' ? 'subsuelo' : 'superficie';
+  }
+
+  setSubsuelo(subData) {
+    if (subData && subData.tiles) this.subsuelo = subData;
+  }
+
+  _drawUnderground2D(g, z) {
+    const sub = this.subsuelo;
+    if (!sub || !sub.tiles) return;
+    const w = Number(sub.ancho) || this.ancho;
+    const h = Number(sub.alto) || this.alto;
+    const tiles = sub.tiles;
+    const COL_SUB = {
+      '.': '#090b12',
+      '0': '#1e2330',
+      '1': '#394158',
+      '2': '#1b89b8',
+      '3': '#7cf0ff',
+      '4': '#d6a44a',
+      '5': '#ff521c',
+      '6': '#48f09c',
+      '7': '#b896ff',
+    };
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const ch = tiles[y * w + x] || '.';
+        g.fillStyle = COL_SUB[ch] || '#090b12';
+        g.fillRect(x * z, y * z, z + 0.5, z + 0.5);
+        if (ch === '3' || ch === '6' || ch === '5') {
+          g.fillStyle = ch === '3' ? 'rgba(180,250,255,0.45)' : ch === '6' ? 'rgba(120,255,190,0.42)' : 'rgba(255,180,70,0.48)';
+          const r = z * (0.24 + Math.sin(this.time * 2.8 + x + y) * 0.08);
+          g.beginPath();
+          g.arc((x + 0.5) * z, (y + 0.5) * z, Math.max(1.5, r), 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+    for (const acc of (sub.accesos || [])) {
+      g.save();
+      g.strokeStyle = '#ffd966';
+      g.lineWidth = Math.max(1.5, z * 0.14);
+      g.beginPath();
+      g.arc((acc.x + 0.5) * z, (acc.y + 0.5) * z, z * 0.65, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+    }
+    for (const asub of (sub.asentamientos || [])) {
+      g.fillStyle = '#fff1b8';
+      g.fillRect((asub.x + 0.2) * z, (asub.y + 0.2) * z, z * 0.6, z * 0.6);
+    }
+    for (const cr of (sub.criaturas_visibles || [])) {
+      g.fillStyle = '#a0f2ff';
+      g.beginPath();
+      g.arc((cr.x + 0.5) * z, (cr.y + 0.5) * z, Math.max(2, z * 0.22), 0, Math.PI * 2);
+      g.fill();
+    }
   }
 
   pausarRender() {
@@ -1086,6 +1149,13 @@ export class MotorVectorial {
     g.save();
     g.translate(W * 0.5 - this.cam.x * z, H * 0.5 - this.cam.y * z);
 
+    if (this.capaMapa === 'subsuelo' && this.subsuelo) {
+      this._drawUnderground2D(g, z);
+      g.restore();
+      if (this.capas.brujula && W > 420) this._drawCompassAndScale(g, W, H, z);
+      return;
+    }
+
     // 1. Terreno pre-renderizado vectorial
     g.drawImage(this.terrainCanvas, 0, 0, this.ancho * z, this.alto * z);
 
@@ -1135,7 +1205,18 @@ export class MotorVectorial {
     this._drawParticulasCoC(g, z, dt);
     if (this.capas.atmosfera) {
       this._drawBirdFlocks(g, z, dt);
-      dibujarEstacionOverlay2D(g, this.ancho, this.alto, z, this.snap?.estacion || 'primavera', this.time, this.particulasEst);
+      dibujarEstacionOverlay2D(g, this.ancho, this.alto, z, this.snap?.estacion_info || this.snap?.estacion || 'primavera', this.time, this.particulasEst);
+    }
+    // v7.0: Bocaminas / accesos al subsuelo en superficie
+    for (const acc of (this.snap?.subsuelo_resumen?.accesos || [])) {
+      g.save();
+      g.fillStyle = 'rgba(12,16,28,0.85)';
+      g.strokeStyle = '#7cf0ff';
+      g.lineWidth = Math.max(1.2, z * 0.1);
+      g.beginPath();
+      g.arc((acc.x + 0.5) * z, (acc.y + 0.5) * z, Math.max(3, z * 0.36), 0, Math.PI * 2);
+      g.fill(); g.stroke();
+      g.restore();
     }
 
     // 9b. Efectos vivos de terreno: cenizas volcánicas y luciérnagas nocturnas
@@ -2485,13 +2566,18 @@ export class MotorVectorial {
         <div class="tt-dato" style="color:#9b7dff;margin-top:3px">Click para ver biografía completa</div>`;
     } else if (hit.tipo === 'ciudad') {
       const c = hit.data;
+      const bal = Number(c.balanza_comercial || 0);
       html = `<div style="display:flex;gap:8px;align-items:center">${escudoSVG(c.nombre, '', '', 28)}
-        <div><div class="tt-titulo">${c.nombre}</div>
-        <div class="tt-dato">${c.especialidad || 'general'} · ${c.obras || 0} obras · est. ${Math.round(c.estabilidad || 70)}%</div></div></div>`;
+        <div><div class="tt-titulo">${c.nombre}${c.en_reconstruccion ? ' 🏗️' : ''}</div>
+        <div class="tt-dato">${c.especialidad || 'general'} · ${c.obras || 0} obras · est. ${Math.round(c.estabilidad || 70)}%</div>
+        <div class="tt-dato">⚙️ ${c.nivel_tec || 'Artesanal'} (${Math.round(c.tecnologia ?? 28)}%) · Balanza ${bal >= 0 ? '+' : ''}${bal.toFixed(0)}</div>
+        ${(c.minerales_locales && c.minerales_locales.length) ? `<div class="tt-dato">⛰ ${c.minerales_locales.join(', ')}</div>` : ''}</div></div>`;
     } else if (hit.tipo === 'edificio') {
       const e = hit.data;
-      html = `<div class="tt-titulo">🏛 ${String(e.t).toUpperCase()}</div>
-        <div class="tt-dato">Ubicación (${e.x}, ${e.y})${e.ci ? ' · ' + e.ci : ''}</div>`;
+      html = `<div class="tt-titulo">🏛 ${String(e.t).toUpperCase()}${e.pat === 'en_obra' ? ' 🏗️' : ''}</div>
+        <div class="tt-dato">Integridad: <b>${e.int ?? 100}%</b> · ${e.cond || 'impecable'}${e.pat ? ' · <b>' + e.pat + '</b>' : ''}</div>
+        <div class="tt-dato">Edad ${e.edad ?? 0} años · (${e.x}, ${e.y})${e.ci ? ' · ' + e.ci : ''}</div>
+        ${e.cl ? `<div class="tt-dato">Clan: ${e.cl}</div>` : ''}`;
     } else if (hit.tipo === 'arco') {
       const a = hit.data;
       html = `<div class="tt-titulo">📖 ${a.titulo}</div>
@@ -2517,8 +2603,8 @@ export class MotorVectorial {
     } else if (hit.tipo === 'criatura') {
       const cr = hit.data;
       const sp = (this.snap?.especies || {})[cr.e] || {};
-      html = `<div class="tt-titulo">🐾 ${String(cr.e || 'criatura').toUpperCase()}</div>
-        <div class="tt-dato">Conducta: <b>${sp.conducta || 'silvestre'}</b></div>`;
+      html = `<div class="tt-titulo">${cr.mar ? '🌊' : '🐾'} ${String(cr.e || 'criatura').toUpperCase()}</div>
+        <div class="tt-dato">Conducta: <b>${sp.conducta || 'silvestre'}</b> · Gen. ${cr.gen || 1}${cr.mut ? ' · 🧬 ' + cr.mut : ''}</div>`;
     }
     this.tooltipEl.innerHTML = html;
     this.tooltipEl.style.left = Math.min(this.mouseScreen.x + 16, this.cssW - 255) + 'px';

@@ -19,11 +19,16 @@ from typing import Any
 from . import config as cfg
 from . import cronica
 from . import mapgen
+from .sim import architecture as _architecture
 from .sim import beings as _beings
+from .sim import clans_economy as _clans_economy
 from .sim import cognition as _cognition
 from .sim import ecology as _ecology
+from .sim import genetics as _genetics
+from .sim import myths_crosstalk as _myths
 from .sim import politics as _politics
 from .sim import society as _society
+from .sim import underground as _underground
 from .sim import world_objects as _wobj
 from .events import (
     DOMINIOS,
@@ -33,6 +38,7 @@ from .events import (
 )
 from .models import (
     Agente,
+    Clan,
     Criatura,
     Edificio,
     Faccion,
@@ -469,7 +475,31 @@ class Mundo:
         # --- Motor Evolutivo de Eventos y Arcos Narrativos ---
         self.event_engine = EventGenesisEngine()
 
+        # --- Subsistemas v7.0 (NO consumen self.rng en init!) ---
+        self.estacion_anomala: str = ""
+        self.estacion_anomala_hasta: int = 0
+        self.transformaciones_mapa: list[dict[str, Any]] = []
+        self.minerales_mapa: dict[str, str] = {}
+        self.zonas_reconstruccion: list[dict[str, Any]] = []
+        self.clanes: dict[str, Clan] = {}
+        self.mercado: dict[str, Any] = {
+            "precios": {"comida": 10.0, "madera": 8.0, "piedra": 9.0, "pescado": 11.0, "caza": 12.0, "mineral": 16.0, "cristal": 28.0},
+            "rutas_activas": [], "rutas_pesqueras": 0, "volumen_total": 0.0, "crisis_pesquera": False,
+        }
+        self.mitos: list[dict[str, Any]] = []
+        self.subsuelo: list[list[int]] = []
+        self.subsuelo_descubierto: list[list[int]] = []
+        self.accesos_subsuelo: list[dict[str, Any]] = []
+        self.asentamientos_sub: list[dict[str, Any]] = []
+        self.criaturas_sub: list[dict[str, Any]] = []
+        self.version_subsuelo: int = 0
+
         self._poblar()
+        _ecology.asignar_minerales_montanas(self)
+        _clans_economy.asegurar_clanes(self)
+        _genetics.hidratar_genomas_existentes(self)
+        _genetics.asegurar_fauna_marina(self)
+        _underground.inicializar_subsuelo(self)
 
     # ---------- Regiones y Pathfinding ----------
 
@@ -1955,6 +1985,15 @@ class Mundo:
                 faccion=madre.faccion, linaje=linaje, ciudad=madre.ciudad,
                 padre_iq=float(getattr(madre, "intelecto", 48.0)),
             )
+            hijo.clan = getattr(madre, "clan", "")
+            padre2 = self.rng.choice([a for a in aptos if a.id != madre.id]) if len(aptos) > 1 else None
+            hijo.genoma = _genetics.heredar_genoma_agente(
+                madre, padre2, self.rng, self.caos, _ecology.obtener_estacion_info(self)
+            )
+            if "longevo" in (hijo.genoma.get("muts") or []):
+                hijo.esperanza_propia = min(115, hijo.esperanza_propia + 10)
+            if "mente_brillante" in (hijo.genoma.get("muts") or []):
+                hijo.intelecto = min(99.0, round(float(hijo.intelecto) + 7.0, 1))
             if fundo_casa:
                 hijo.recordar(f"Funda la casa {linaje}, rama nacida de {madre.linaje}.")
                 self.registrar(
@@ -2164,7 +2203,11 @@ class Mundo:
         if self.mapa[y][x] not in TRANSITABLE or any(e.x == x and e.y == y for e in self.edificios):
             return
         estilo = self.tipos_obra.get(tipo, {}).get("estilo", "")
-        self.edificios.append(Edificio(tipo, x, y, self.tick, ciudad=ciudad_nom, estilo=estilo))
+        self.edificios.append(Edificio(
+            tipo, x, y, self.tick, ciudad=ciudad_nom, estilo=estilo,
+            integridad=100.0, condicion="impecable", patina="",
+            anio_creacion=int(self.anio), clan_constructor=getattr(a, "clan", ""),
+        ))
         # Consumir materiales reales al construir
         self.recursos["madera"] = max(0.0, round(self.recursos.get("madera", 0.0) - 4.0, 1))
         self.recursos["piedra"] = max(0.0, round(self.recursos.get("piedra", 0.0) - 2.5, 1))
@@ -2325,6 +2368,7 @@ class Mundo:
                 "tick": self.tick, "tipo": "destruccion", "causa": causa,
                 "obras": nombres, "puntos": [[e.x, e.y] for e in caidas],
             })
+            _architecture.registrar_zona_destruida(self, cx, cy, max(4, radio), causa)
         return nombres
 
     def _destruir(self, cantidad: int, causa: str) -> list[str]:
@@ -2349,6 +2393,7 @@ class Mundo:
                 "tick": self.tick, "tipo": "destruccion", "causa": causa,
                 "obras": nombres, "puntos": [[e.x, e.y] for e in caidas],
             })
+            _architecture.registrar_zona_destruida(self, caidas[0].x, caidas[0].y, 5, causa)
         return nombres
 
     def _crisis(self) -> None:
@@ -3767,6 +3812,18 @@ class Mundo:
         _society.pulso_interacciones(self)
         _cognition.pulso_cognicion(self)
         _beings.pulso_ecosistema_seres(self)
+        # v7.0: estaciones anómalas, frentes de mapa, deterioro/reconstrucción, genética, clanes, pesca/comercio, subsuelo, mitos
+        _ecology.pulso_estaciones_y_mapa(self)
+        _architecture.pulso_arquitectura(self)
+        _genetics.pulso_apareamiento_criaturas(self)
+        if self.tick % 48 == 0:
+            _genetics.asegurar_fauna_marina(self)
+        _clans_economy.pulso_clanes(self)
+        _clans_economy.pulso_caza_pesca(self)
+        _clans_economy.pulso_comercio(self)
+        _clans_economy.pulso_tecnologia_ciudades(self)
+        _underground.pulso_subsuelo(self)
+        _myths.pulso_efectos_cruzados(self)
         if self.tick % 12 == 0:
             _politics.enriquecer_ciudades(self)
         if len(self.agentes) > cfg.POP_TECHO_DURO * 3:
@@ -3803,6 +3860,17 @@ class Mundo:
         m.biomas = [fila[:] for fila in self.biomas]
         m.fertilidad = [fila[:] for fila in self.fertilidad]
         m.rios = self.rios
+        m.clanes = {k: copy.deepcopy(v) for k, v in getattr(self, "clanes", {}).items()}
+        m.zonas_reconstruccion = [dict(z) for z in getattr(self, "zonas_reconstruccion", [])]
+        m.transformaciones_mapa = [dict(f) for f in getattr(self, "transformaciones_mapa", [])]
+        m.minerales_mapa = dict(getattr(self, "minerales_mapa", {}))
+        m.mercado = copy.deepcopy(getattr(self, "mercado", {}))
+        m.mitos = [dict(x) for x in getattr(self, "mitos", [])]
+        m.subsuelo = getattr(self, "subsuelo", [])
+        m.subsuelo_descubierto = [fila[:] for fila in getattr(self, "subsuelo_descubierto", [])]
+        m.accesos_subsuelo = [dict(x) for x in getattr(self, "accesos_subsuelo", [])]
+        m.asentamientos_sub = [dict(x) for x in getattr(self, "asentamientos_sub", [])]
+        m.criaturas_sub = [dict(x) for x in getattr(self, "criaturas_sub", [])]
         return m
 
     # ---------- Snapshot & Serialización Completa ----------
@@ -3818,10 +3886,18 @@ class Mundo:
             for bp in self.event_engine.blueprints.values() if bp.generacion > 0
         ]
         return {
-            "version": 5,
+            "version": 7,
             "tick": self.tick,
             "anio": self.anio,
             "estacion": self.estacion,
+            "estacion_info": _ecology.obtener_estacion_info(self),
+            "transformaciones_mapa": [dict(f) for f in getattr(self, "transformaciones_mapa", [])[-6:]],
+            "zonas_reconstruccion": [dict(z) for z in getattr(self, "zonas_reconstruccion", [])[-8:]],
+            "clanes": [asdict(c) for c in getattr(self, "clanes", {}).values()],
+            "mercado": getattr(self, "mercado", {}),
+            "mitos": list(getattr(self, "mitos", [])[-10:]),
+            "minerales_resumen": _ecology.resumen_minerales_mapa(self),
+            "subsuelo_resumen": _underground.resumen_subsuelo(self),
             "era": self.era,
             "indice_edad": self.indice_edad,
             "tier_era": self.tier_era,
@@ -3904,7 +3980,14 @@ class Mundo:
             "fenomenos": self.fenomenos,
             "especies": self.especies,
             "criaturas": [
-                {"i": c.id, "e": c.especie, "x": round(c.x, 2), "y": round(c.y, 2), "tx": round(c.tx, 2), "ty": round(c.ty, 2), "mut": getattr(c, "mutacion", "")}
+                {
+                    "i": c.id, "e": c.especie, "x": round(c.x, 2), "y": round(c.y, 2),
+                    "tx": round(c.tx, 2), "ty": round(c.ty, 2),
+                    "mut": getattr(c, "mutacion", ""),
+                    "mar": bool(getattr(c, "marina", False)),
+                    "gen": int(getattr(c, "generacion", 1)),
+                    "sx": getattr(c, "sexo", "M"),
+                }
                 for c in self.criaturas if c.vivo
             ],
             "agentes": [
@@ -3917,6 +4000,8 @@ class Mundo:
                     "ed": a.edad, "ex": round(a.excentricidad), "rq": round(a.riqueza, 1),
                     "iq": round(float(getattr(a, "intelecto", 48.0)), 1),
                     "cog": getattr(a, "nivel_cognitivo", "practico"),
+                    "cl": getattr(a, "clan", ""),
+                    "muts": list((getattr(a, "genoma", None) or {}).get("muts") or []),
                     "a": a.accion, "an": a.estado_animo, "p": a.pensamiento,
                     "l": a.leyenda, "j": a.id == self.lider_id,
                     "c": a.tono, "g": a.rasgo, "gs": a.rasgos,
@@ -3926,7 +4011,16 @@ class Mundo:
                 for a in self.vivos
             ],
             "edificios": [
-                {"t": e.tipo, "x": e.x, "y": e.y, "k": e.tick, "s": e.estilo or self.tipos_obra.get(e.tipo, {}).get("estilo", ""), "ci": e.ciudad, "nv": e.nivel}
+                {
+                    "t": e.tipo, "x": e.x, "y": e.y, "k": e.tick,
+                    "s": e.estilo or self.tipos_obra.get(e.tipo, {}).get("estilo", ""),
+                    "ci": e.ciudad, "nv": e.nivel,
+                    "int": round(float(getattr(e, "integridad", 100.0))),
+                    "cond": getattr(e, "condicion", "impecable"),
+                    "pat": getattr(e, "patina", ""),
+                    "edad": max(0, int(self.anio) - int(getattr(e, "anio_creacion", e.tick // cfg.DAYS_PER_YEAR))),
+                    "cl": getattr(e, "clan_constructor", ""),
+                }
                 for e in self.edificios
             ],
             "caminos": [list(p) for p in self.caminos],
@@ -4030,6 +4124,20 @@ class Mundo:
             "cadena": self._cadena,
             "proximo_mutacion_tick": self._proximo_mutacion_tick,
             "event_engine": self.event_engine.to_dict(),
+            "estacion_anomala": getattr(self, "estacion_anomala", ""),
+            "estacion_anomala_hasta": int(getattr(self, "estacion_anomala_hasta", 0)),
+            "transformaciones_mapa": getattr(self, "transformaciones_mapa", []),
+            "minerales_mapa": getattr(self, "minerales_mapa", {}),
+            "zonas_reconstruccion": getattr(self, "zonas_reconstruccion", []),
+            "clanes": {k: asdict(v) for k, v in getattr(self, "clanes", {}).items()},
+            "mercado": getattr(self, "mercado", {}),
+            "mitos": getattr(self, "mitos", []),
+            "subsuelo": getattr(self, "subsuelo", []),
+            "subsuelo_descubierto": getattr(self, "subsuelo_descubierto", []),
+            "accesos_subsuelo": getattr(self, "accesos_subsuelo", []),
+            "asentamientos_sub": getattr(self, "asentamientos_sub", []),
+            "criaturas_sub": getattr(self, "criaturas_sub", []),
+            "version_subsuelo": int(getattr(self, "version_subsuelo", 0)),
         }
 
     @classmethod
@@ -4091,23 +4199,99 @@ class Mundo:
         m.version_mapa = int(d.get("version_mapa", 0))
 
         plano = d.get("mapa")
+        migro_expandido = False
+        ox, oy = 0, 0
         if plano and len(plano) == cfg.MAP_W * cfg.MAP_H:
             m.mapa = [[int(plano[y * cfg.MAP_W + x]) for x in range(cfg.MAP_W)] for y in range(cfg.MAP_H)]
-        if d.get("elevacion") and len(d["elevacion"]) == cfg.MAP_H:
-            m.elevacion = d["elevacion"]
-        if d.get("biomas") and len(d["biomas"]) == cfg.MAP_H:
-            m.biomas = d["biomas"]
-        if d.get("rios"):
-            m.rios = d["rios"]
-        if d.get("fertilidad") and len(d["fertilidad"]) == cfg.MAP_H:
-            m.fertilidad = d["fertilidad"]
+            if d.get("elevacion") and len(d["elevacion"]) == cfg.MAP_H:
+                m.elevacion = d["elevacion"]
+            if d.get("biomas") and len(d["biomas"]) == cfg.MAP_H:
+                m.biomas = d["biomas"]
+            if d.get("rios"):
+                m.rios = d["rios"]
+            if d.get("fertilidad") and len(d["fertilidad"]) == cfg.MAP_H:
+                m.fertilidad = d["fertilidad"]
+        elif plano and len(plano) == 64 * 40 and (cfg.MAP_W, cfg.MAP_H) == (96, 60):
+            # Migración sin pérdidas de mapa histórico 64x40 -> 96x60 centrado con océanos e islas nuevas
+            migro_expandido = True
+            ox, oy = 16, 10
+            old_w, old_h = 64, 40
+            rr_mig = random.Random((m.semilla or 42) ^ 0x966000)
+            nuevo_mapa = [[AGUA for _ in range(cfg.MAP_W)] for _ in range(cfg.MAP_H)]
+            nueva_elev = [[0.08 for _ in range(cfg.MAP_W)] for _ in range(cfg.MAP_H)]
+            nuevo_bioma = [["oceano" for _ in range(cfg.MAP_W)] for _ in range(cfg.MAP_H)]
+            nueva_fert = [[0.5 for _ in range(cfg.MAP_W)] for _ in range(cfg.MAP_H)]
+            old_el = d.get("elevacion")
+            old_bi = d.get("biomas")
+            old_fe = d.get("fertilidad")
+            for y in range(old_h):
+                for x in range(old_w):
+                    nuevo_mapa[y + oy][x + ox] = int(plano[y * old_w + x])
+                    if old_el and len(old_el) == old_h and len(old_el[y]) == old_w:
+                        nueva_elev[y + oy][x + ox] = old_el[y][x]
+                    if old_bi and len(old_bi) == old_h and len(old_bi[y]) == old_w:
+                        nuevo_bioma[y + oy][x + ox] = old_bi[y][x]
+                    if old_fe and len(old_fe) == old_h and len(old_fe[y]) == old_w:
+                        nueva_fert[y + oy][x + ox] = old_fe[y][x]
+            # Sembrar archipiélagos exteriores y cordilleras minerales en el mar expandido
+            islas = [(8, 12), (87, 14), (10, 48), (85, 46), (48, 4), (48, 55)]
+            for ix, iy in islas:
+                rad = rr_mig.randint(3, 5)
+                for yy in range(max(1, iy - rad), min(cfg.MAP_H - 1, iy + rad + 1)):
+                    for xx in range(max(1, ix - rad), min(cfg.MAP_W - 1, ix + rad + 1)):
+                        dist = math.hypot(xx - ix, yy - iy)
+                        if dist <= rad - 0.6:
+                            if dist < 1.5 and rr_mig.random() < 0.7:
+                                nuevo_mapa[yy][xx] = MONTANA
+                                nueva_elev[yy][xx] = 0.86
+                            elif rr_mig.random() < 0.45:
+                                nuevo_mapa[yy][xx] = BOSQUE
+                                nueva_elev[yy][xx] = 0.52
+                            else:
+                                nuevo_mapa[yy][xx] = PASTO
+                                nueva_elev[yy][xx] = 0.42
+                            nueva_fert[yy][xx] = 1.0
+                        elif dist <= rad + 0.15 and nuevo_mapa[yy][xx] == AGUA:
+                            nuevo_mapa[yy][xx] = ARENA
+                            nueva_elev[yy][xx] = 0.24
+            m.mapa = nuevo_mapa
+            m.elevacion = nueva_elev
+            m.biomas = nuevo_bioma
+            m.fertilidad = nueva_fert
+            if d.get("rios"):
+                m.rios = [[[round(float(px) + ox, 2), round(float(py) + oy, 2)] for px, py in rio] for rio in d["rios"]]
+            for l in m.lugares:
+                if "x" in l and "y" in l:
+                    l["x"] = int(l["x"]) + ox
+                    l["y"] = int(l["y"]) + oy
+            for v in m.visitantes:
+                for kx, ky in (("x", "y"), ("tx", "ty")):
+                    if kx in v and ky in v:
+                        v[kx] = float(v[kx]) + ox
+                        v[ky] = float(v[ky]) + oy
+            for mp in m.marcas_planares:
+                if "x" in mp and "y" in mp:
+                    mp["x"] = float(mp["x"]) + ox
+                    mp["y"] = float(mp["y"]) + oy
+            for ob in m.objetos_mundo:
+                for kx, ky in (("x", "y"), ("tx", "ty")):
+                    if kx in ob and ky in ob:
+                        ob[kx] = float(ob[kx]) + ox
+                        ob[ky] = float(ob[ky]) + oy
+            m.version_mapa += 1
 
         m.comida = float(d.get("comida", 24.0))
         m._en_hambruna = bool(d.get("en_hambruna", False))
-        m.caminos = {tuple(p) for p in d.get("caminos", [])}
+        m.caminos = {(int(p[0]) + ox, int(p[1]) + oy) for p in d.get("caminos", [])}
         m._region_de_mapa = -1
         m._actualizar_red_vial()
         m.caravanas = list(d.get("caravanas", []))
+        if migro_expandido:
+            for c in m.caravanas:
+                for kx, ky in (("x", "y"), ("tx", "ty")):
+                    if kx in c and ky in c:
+                        c[kx] = float(c[kx]) + ox
+                        c[ky] = float(c[ky]) + oy
         m.facciones = {}
         for k, fv in (d.get("facciones") or {}).items():
             m.facciones[k] = desde_dict(Faccion, fv)
@@ -4117,6 +4301,17 @@ class Mundo:
         m.vectores = [desde_dict(VectorVisual, v) for v in d.get("vectores", [])]
         m.criaturas = [desde_dict(Criatura, c) for c in d.get("criaturas", [])]
         m.agentes = [desde_dict(Agente, a) for a in d.get("agentes", [])]
+        if migro_expandido:
+            for r in m.reliquias:
+                r.x += ox; r.y += oy
+            for vec in m.vectores:
+                vec.x1 += ox; vec.y1 += oy; vec.x2 += ox; vec.y2 += oy
+            for c in m.criaturas:
+                c.x += ox; c.y += oy; c.tx += ox; c.ty += oy
+            for ag in m.agentes:
+                ag.x += ox; ag.y += oy; ag.tx += ox; ag.ty += oy
+                if ag.ruta:
+                    ag.ruta = [[float(px) + ox, float(py) + oy] for px, py in ag.ruta]
         for ag in m.agentes:
             if ag.intelecto == 48.0 and ag.edad > 5 and ag.nivel_cognitivo == "practico":
                 _cognition.inicializar_intelecto_agente(ag, m.rng)
@@ -4125,9 +4320,15 @@ class Mundo:
         ) if m.vivos else 48.0
         m.perfil_cognitivo = _cognition.perfil_civilizacion(m.intelecto_medio, m.caos)
         m.edificios = [desde_dict(Edificio, e) for e in d.get("edificios", [])]
+        if migro_expandido:
+            for ed in m.edificios:
+                ed.x += ox; ed.y += oy
         m._cadena = list(d.get("cadena", []))
         m._proximo_mutacion_tick = int(d.get("proximo_mutacion_tick", m.tick + cfg.EVENTO_MUTAR_CADA))
         m.event_engine = EventGenesisEngine.from_dict(d.get("event_engine"))
+        if migro_expandido:
+            for arco in m.event_engine.arcos:
+                arco.x += ox; arco.y += oy
         m.eventos = []
         if not m.agentes:
             m._poblar()
@@ -4139,6 +4340,29 @@ class Mundo:
             m._ticks_bajo_umbral = int(d.get("ticks_bajo_umbral", 0))
         else:
             m.edad_alcanzada = m._indice_edad_crudo()
+        # --- Restaurar / hidratar subsistemas v7.0 ---
+        m.estacion_anomala = str(d.get("estacion_anomala", "") or "")
+        m.estacion_anomala_hasta = int(d.get("estacion_anomala_hasta", 0) or 0)
+        m.transformaciones_mapa = list(d.get("transformaciones_mapa") or [])
+        m.minerales_mapa = dict(d.get("minerales_mapa") or {})
+        m.zonas_reconstruccion = list(d.get("zonas_reconstruccion") or [])
+        m.clanes = {k: desde_dict(Clan, v) for k, v in (d.get("clanes") or {}).items()}
+        m.mercado = dict(d.get("mercado") or {})
+        m.mitos = list(d.get("mitos") or [])
+        if d.get("subsuelo") and len(d["subsuelo"]) == cfg.MAP_H:
+            m.subsuelo = d["subsuelo"]
+            m.subsuelo_descubierto = d.get("subsuelo_descubierto") or [[0] * cfg.MAP_W for _ in range(cfg.MAP_H)]
+            m.accesos_subsuelo = list(d.get("accesos_subsuelo") or [])
+            m.asentamientos_sub = list(d.get("asentamientos_sub") or [])
+            m.criaturas_sub = list(d.get("criaturas_sub") or [])
+            m.version_subsuelo = int(d.get("version_subsuelo", 0))
+        else:
+            _underground.inicializar_subsuelo(m, forzar=True)
+        _ecology.asignar_minerales_montanas(m, forzar=not bool(m.minerales_mapa))
+        _architecture.hidratar_edificios_existentes(m)
+        _clans_economy.asegurar_clanes(m)
+        _genetics.hidratar_genomas_existentes(m)
+        _genetics.asegurar_fauna_marina(m)
         m._sincronizar_biomas(forzar=True)
         if not m.objetos_mundo:
             _wobj.asegurar_y_mover_objetos(m)

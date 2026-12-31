@@ -1,11 +1,12 @@
 import * as THREE from './three.module.min.js';
 import { crearGestorObjetos3D } from './v5/world3d/objects3d.js?v=66';
 import { crearGestorFX3D, aplicarEstacion3D } from './v5/world3d/fx3d.js?v=66';
-import { crearLibreriaPBR, construirEntornoIBL } from './v6/pbr_textures.js?v=66';
-import { crearTerrenoEsculpido3D } from './v6/terrain3d.js?v=66';
-import { crearEdificioPBR, crearCriaturaPBR } from './v6/models3d.js?v=66';
-import { crearGestorEventosFuturos3D } from './v6/future_models3d.js?v=66';
-import { getWind, getWaveHeight, aplicarFlotabilidadBarco, crearMotorParticulasFisicas, crearSistemaResortes, lerpAngle, actualizarLocomocionEntidad, actualizarVueloFisico } from './v6/physics3d.js?v=66';
+import { crearLibreriaPBR, construirEntornoIBL } from './v6/pbr_textures.js?v=71';
+import { crearTerrenoEsculpido3D } from './v6/terrain3d.js?v=71';
+import { crearEdificioPBR, crearCriaturaPBR } from './v6/models3d.js?v=71';
+import { crearGestorEventosFuturos3D } from './v6/future_models3d.js?v=71';
+import { getWind, getWaveHeight, aplicarFlotabilidadBarco, crearMotorParticulasFisicas, crearSistemaResortes, lerpAngle, actualizarLocomocionEntidad, actualizarVueloFisico } from './v6/physics3d.js?v=71';
+import { crearSubsuelo3D } from './v6/underground3d.js?v=71';
 
 // ============================================================
 // Mini-Mundo de Ranukita — Motor 3D PBR + Físicas v6.5 Optimizado
@@ -118,6 +119,9 @@ let meshCaminos = null, meshCalles = null, meshPlazas = null;
 let edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup, ambienteVivoGroup, objetosAleatoriosGroup, fxV5Group;
 let gestorObjetos3D = null;
 let gestorFX3D = null;
+let subsuelo3D = null;
+let capaActual3D = 'superficie';
+let subsueloData3D = null;
 const cambiosAnimados3D = new Set();
 const nubes3D = [];
 const bandadas3D = [];
@@ -254,15 +258,50 @@ export function establecerCalidad3D(nivel) {
   return n;
 }
 
+export function establecerSubsuelo3D(subData) {
+  if (!subData) return;
+  subsueloData3D = subData;
+  if (subsuelo3D) subsuelo3D.construir(subData);
+}
+
+export function establecerCapa3D(capa) {
+  capaActual3D = capa === 'subsuelo' ? 'subsuelo' : 'superficie';
+  const esSub = capaActual3D === 'subsuelo';
+  if (terreno3D?.root) terreno3D.root.visible = !esSub;
+  for (const g of [edificiosGroup, agentesGroup, criaturasGroup, caravanasGroup, ciudadesDetallesGroup, lucesNocheGroup, combateGroup, riosGroup, eventos3DGroup, particulasCoCGroup, ambienteVivoGroup, objetosAleatoriosGroup, fxV5Group]) {
+    if (g) g.visible = !esSub;
+  }
+  if (subsuelo3D) {
+    if (esSub && subsueloData3D) subsuelo3D.construir(subsueloData3D);
+    subsuelo3D.setVisible(esSub);
+  }
+  if (etiquetasCiudadesEl) etiquetasCiudadesEl.style.display = esSub ? 'none' : '';
+  if (scene) {
+    if (esSub) {
+      scene.background = new THREE.Color(0x070a14);
+      scene.fog = new THREE.FogExp2(0x090d1b, 0.0085);
+      if (ambientLight) { ambientLight.color.setHex(0x8aa8dc); ambientLight.intensity = 1.05; }
+      if (hemiLight) { hemiLight.color.setHex(0x9bc4ff); hemiLight.groundColor.setHex(0x283254); hemiLight.intensity = 1.1; }
+    } else {
+      scene.background = new THREE.Color(0x7ec8f0);
+      scene.fog = new THREE.FogExp2(0x8ec8ea, 0.0052);
+      if (ambientLight) { ambientLight.color.setHex(0xfff4e0); ambientLight.intensity = 0.36; }
+      if (hemiLight) { hemiLight.color.setHex(0xfff8e8); hemiLight.groundColor.setHex(0x4a8a48); hemiLight.intensity = 0.72; }
+    }
+  }
+}
+
 export function recibirSnapshot3D(nuevoSnap, mapaData = null) {
   if (!iniciado3D) return;
   if (mapaData && mapaData.mapa) {
     mapa = mapaData.mapa;
-    ancho = mapaData.ancho || ancho || 64;
-    alto = mapaData.alto || alto || 40;
+    ancho = mapaData.ancho || ancho || 96;
+    alto = mapaData.alto || alto || 60;
     if (mapaData.rios) rios3D = mapaData.rios;
     if (mapaData.biomas) biomas3D = mapaData.biomas;
     if (mapaData.elevacion) elevacion3D = mapaData.elevacion;
+    if (mapaData.minerales_mapa) window.__ranukMinerales = mapaData.minerales_mapa;
+    if (mapaData.subsuelo) establecerSubsuelo3D(mapaData.subsuelo);
   }
   if (nuevoSnap) procesarSnapshot(nuevoSnap);
 }
@@ -363,6 +402,8 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   const envTex = construirEntornoIBL(renderer);
   if (envTex) scene.environment = envTex;
   terreno3D = crearTerrenoEsculpido3D(scene, pbrLib);
+  subsuelo3D = crearSubsuelo3D(scene);
+  if (subsueloData3D) subsuelo3D.construir(subsueloData3D);
 
   // 5. Grupos
   edificiosGroup = new THREE.Group();
@@ -449,11 +490,13 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   // 7. Carga de estado
   if (opts.mapaData && opts.mapaData.mapa) {
     mapa = opts.mapaData.mapa;
-    ancho = opts.mapaData.ancho || 64;
-    alto = opts.mapaData.alto || 40;
+    ancho = opts.mapaData.ancho || 96;
+    alto = opts.mapaData.alto || 60;
     if (opts.mapaData.rios) rios3D = opts.mapaData.rios;
     if (opts.mapaData.biomas) biomas3D = opts.mapaData.biomas;
     if (opts.mapaData.elevacion) elevacion3D = opts.mapaData.elevacion;
+    if (opts.mapaData.minerales_mapa) window.__ranukMinerales = opts.mapaData.minerales_mapa;
+    if (opts.mapaData.subsuelo) establecerSubsuelo3D(opts.mapaData.subsuelo);
     if (opts.snapshotInicial) procesarSnapshot(opts.snapshotInicial);
   } else {
     cargarEstadoInicial();
@@ -632,18 +675,21 @@ function enfocarBajoCursor() {
   if (tooltipEl) {
     let html = '';
     if (ud.tipo === 'edificio') {
-      const edad = Math.floor(Math.max(0, (snap.tick - (d.k || 0)) / 24));
-      html = '<div class="tt-titulo">🏛️ ' + String(d.t || '').toUpperCase() + '</div>' +
-        '<div class="tt-dato">Tipo: <b>' + (d.t || '?') + '</b>' + (d.s ? ' · estilo ' + d.s : '') + '</div>' +
-        '<div class="tt-dato">Pos (' + d.x + ', ' + d.y + ') · Edad ' + edad + ' años</div>' +
-        '<div class="tt-dato">Efecto: cobijo / producción / culto según tipo</div>';
+      const edad = d.edad ?? Math.floor(Math.max(0, (snap.tick - (d.k || 0)) / 24));
+      html = '<div class="tt-titulo">🏛️ ' + String(d.t || '').toUpperCase() + (d.pat === 'en_obra' ? ' 🏗️' : '') + '</div>' +
+        '<div class="tt-dato">Integridad: <b>' + (d.int ?? 100) + '%</b> · ' + (d.cond || 'impecable') + '</div>' +
+        (d.pat ? '<div class="tt-dato">Carácter/Pátina: <b>' + d.pat + '</b></div>' : '') +
+        (d.cl ? '<div class="tt-dato">Clan: ' + d.cl + '</div>' : '') +
+        '<div class="tt-dato">Pos (' + d.x + ', ' + d.y + ') · Edad ' + edad + ' años</div>';
     } else if (ud.tipo === 'agente') {
       html = '<div class="tt-titulo">👤 ' + (d.n || 'Habitante') + (d.j ? ' 👑' : '') + (d.l ? ' ✨' : '') + '</div>' +
         '<div class="tt-dato">Oficio: <b>' + (d.o || '—') + '</b> · Acción: ' + (d.a || 'idle') + '</div>' +
-        '<div class="tt-dato">🧠 IQ: <b>' + (d.iq ?? 48) + '</b> (' + (d.cog || 'practico') + ') · Facción: ' + (d.f || '—') + '</div>' +
+        '<div class="tt-dato">🧠 IQ: <b>' + (d.iq ?? 48) + '</b> (' + (d.cog || 'practico') + ')' + (d.cl ? ' · ' + d.cl : '') + '</div>' +
+        (d.muts && d.muts.length ? '<div class="tt-dato">🧬 ' + d.muts.join(', ') + '</div>' : '') +
         '<div class="tt-dato">Rasgo: ' + (d.g || '—') + ' · Energía ' + (d.e || 100) + '%</div>';
     } else if (ud.tipo === 'criatura') {
-      html = '<div class="tt-titulo">🐾 ' + String(d.e || 'criatura').toUpperCase() + '</div>';
+      html = '<div class="tt-titulo">' + (d.mar ? '🌊 ' : '🐾 ') + String(d.e || 'criatura').toUpperCase() + '</div>' +
+        '<div class="tt-dato">Gen. ' + (d.gen || 1) + (d.mut ? ' · 🧬 ' + d.mut : '') + '</div>';
     } else if (ud.tipo === 'objeto_mundo') {
       html = '<div class="tt-titulo">🧭 ' + (d.nombre || d.tipo) + '</div>' +
         '<div class="tt-dato">Estado: <b>' + (d.estado || 'activo') + '</b></div>' +
@@ -830,7 +876,7 @@ function procesarSnapshot(nuevo) {
   if (gestorObjetos3D) gestorObjetos3D.sincronizar(snap.objetos_mundo || []);
   if (gestorFX3D) gestorFX3D.sincronizarInteracciones(snap.interacciones || []);
   if (terreno3D && terrenoListoV6) {
-    terreno3D.aplicarEstacion(snap.estacion || 'primavera', hemiLight);
+    terreno3D.aplicarEstacion(snap.estacion_info || snap.estacion || 'primavera', hemiLight);
   } else {
     aplicarEstacion3D(snap.estacion || 'primavera', meshArboles, meshArbolesTop, hemiLight);
   }
@@ -850,7 +896,9 @@ function procesarSnapshot(nuevo) {
     const ICONO_EST = { primavera:'🌸 Primavera', verano:'☀️ Verano', otono:'🍂 Otoño', invierno:'❄️ Invierno' };
     const ICONO_CLIMA = { despejado:'☀️', nublado:'☁️', lluvia:'🌧', tormenta:'⛈', niebla:'🌫', calor:'🔥', helada:'❄️', viento:'🍃', aurora:'🌌' };
     const iconoHora = (hora >= 20 || hora < 6) ? '🌙' : (hora < 8 ? '🌅' : (hora >= 18 ? '🌇' : ''));
-    relojEl.textContent = (ICONO_EST[est] || '🌸') + ' · ' + (ICONO_CLIMA[clima] || '☀️') + ' ' + clima + ' ' + iconoHora + ' · Año ' + snap.anio;
+    const estInfo = snap.estacion_info;
+    const estTxt = estInfo ? (estInfo.icono + ' ' + estInfo.nombre) : ((ICONO_EST[est] || '🌸'));
+    relojEl.textContent = estTxt + ' · ' + (ICONO_CLIMA[clima] || '☀️') + ' ' + clima + ' ' + iconoHora + ' · Año ' + snap.anio;
   }
   actualizarHacesEventos3D();
 }
@@ -1387,7 +1435,13 @@ function actualizarEdificios() {
     activos.add(key);
     let grp = edificiosMap.get(key);
     const esNuevo = !grp;
-    const cambio = grp && (grp.userData.tipoEdificio !== e.t || grp.userData.estiloEdificio !== (e.s || '') || (grp.userData.nivel && Number(e.lv || 1) !== grp.userData.nivel));
+    const cambio = grp && (
+      grp.userData.tipoEdificio !== e.t ||
+      grp.userData.estiloEdificio !== (e.s || '') ||
+      (grp.userData.nivel && Number(e.lv || 1) !== grp.userData.nivel) ||
+      grp.userData.condicion !== (e.cond || 'impecable') ||
+      grp.userData.patina !== (e.pat || '')
+    );
     if (esNuevo || cambio) {
       if (grp) edificiosGroup.remove(grp);
       grp = pbrLib ? crearEdificioPBR(e, saber, pbrLib, colorHeraldico, hash, hashInt) : crearEdificioProceduralUniversal(e, saber);
@@ -2939,14 +2993,22 @@ function actualizarTooltip(e) {
   let html = '';
   if (entidad.tipo === 'edificio') {
     const ed = entidad.data;
-    const edad = Math.floor(Math.max(0, (snap.tick - (ed.k || 0)) / 24));
-    html = '<div class="tt-titulo">🏛️ ' + ed.t.toUpperCase() + '</div><div class="tt-dato">Tipo: <b>' + ed.t + '</b>' + (ed.s ? ' · ' + ed.s : '') + '</div><div class="tt-dato">Pos (' + ed.x + ', ' + ed.y + ') · Edad ' + edad + ' años</div>';
+    const edad = ed.edad ?? Math.floor(Math.max(0, (snap.tick - (ed.k || 0)) / 24));
+    html = '<div class="tt-titulo">🏛️ ' + ed.t.toUpperCase() + (ed.pat === 'en_obra' ? ' 🏗️' : '') + '</div>' +
+      '<div class="tt-dato">Integridad: <b>' + (ed.int ?? 100) + '%</b> · ' + (ed.cond || 'impecable') + '</div>' +
+      (ed.pat ? '<div class="tt-dato">Pátina: <b>' + ed.pat + '</b></div>' : '') +
+      (ed.cl ? '<div class="tt-dato">Clan: ' + ed.cl + '</div>' : '') +
+      '<div class="tt-dato">Pos (' + ed.x + ', ' + ed.y + ') · Edad ' + edad + ' años</div>';
   } else if (entidad.tipo === 'agente') {
     const a = entidad.data;
-    html = '<div class="tt-titulo">👤 ' + (a.n || 'Habitante') + (a.j ? ' 👑' : '') + (a.l ? ' ✨' : '') + '</div><div class="tt-dato">Oficio: <b>' + (a.o || 'ninguno') + '</b> · ' + (a.a || 'idle') + '</div><div class="tt-dato">🧠 IQ: <b>' + (a.iq ?? 48) + '</b> (' + (a.cog || 'practico') + ') · Facción: ' + (a.f || '—') + '</div><div class="tt-dato">Rasgo: ' + (a.g || '—') + ' · Energía: ' + (a.e || 100) + '%</div>';
+    html = '<div class="tt-titulo">👤 ' + (a.n || 'Habitante') + (a.j ? ' 👑' : '') + (a.l ? ' ✨' : '') + '</div>' +
+      '<div class="tt-dato">Oficio: <b>' + (a.o || 'ninguno') + '</b> · ' + (a.a || 'idle') + '</div>' +
+      '<div class="tt-dato">🧠 IQ: <b>' + (a.iq ?? 48) + '</b> (' + (a.cog || 'practico') + ')' + (a.cl ? ' · ' + a.cl : '') + '</div>' +
+      (a.muts && a.muts.length ? '<div class="tt-dato">🧬 ' + a.muts.join(', ') + '</div>' : '') +
+      '<div class="tt-dato">Rasgo: ' + (a.g || '—') + ' · Energía: ' + (a.e || 100) + '%</div>';
   } else if (entidad.tipo === 'criatura') {
     const cr = entidad.data;
-    html = '<div class="tt-titulo">🐾 ' + cr.e.toUpperCase() + '</div><div class="tt-dato">ID: #' + cr.i + '</div>';
+    html = '<div class="tt-titulo">' + (cr.mar ? '🌊 ' : '🐾 ') + cr.e.toUpperCase() + '</div><div class="tt-dato">ID: #' + cr.i + ' · Gen. ' + (cr.gen || 1) + (cr.mut ? ' · 🧬 ' + cr.mut : '') + '</div>';
   } else if (entidad.tipo === 'objeto_mundo') {
     const o = entidad.data || {};
     html = '<div class="tt-titulo">🧭 ' + (o.nombre || o.tipo) + '</div><div class="tt-dato">Estado: <b>' + (o.estado || 'activo') + '</b></div>' + (o.carga ? '<div class="tt-dato">Carga: ' + o.carga + '</div>' : '');
@@ -2990,8 +3052,8 @@ function animate(time) {
     if (teclasPan.s) camTargetGoal.addScaledVector(forward, -spd);
     if (teclasPan.e) camTargetGoal.addScaledVector(right, spd);
     if (teclasPan.o) camTargetGoal.addScaledVector(right, -spd);
-    camTargetGoal.x = Math.max(-5, Math.min((ancho || 64) + 5, camTargetGoal.x));
-    camTargetGoal.z = Math.max(-5, Math.min((alto || 40) + 5, camTargetGoal.z));
+    camTargetGoal.x = Math.max(-5, Math.min((ancho || 96) + 5, camTargetGoal.x));
+    camTargetGoal.z = Math.max(-5, Math.min((alto || 60) + 5, camTargetGoal.z));
     camTargetGoal.y = 0;
     seguirModo = null;
   }
@@ -3011,7 +3073,8 @@ function animate(time) {
   camDist += (camDistGoal - camDist) * lerp;
   camTarget.lerp(camTargetGoal, lerp);
   actualizarPosCamara();
-  actualizarEfectosGeo(dt);
+  if (subsuelo3D) subsuelo3D.actualizar(animTime);
+  if (capaActual3D !== 'subsuelo') actualizarEfectosGeo(dt);
 
   // Centrar frustum de sombras solares en camTarget y actualizar shadow map de forma throttled (75% menos costo)
   if (sunLight && sunLight.castShadow) {
@@ -3271,7 +3334,7 @@ function animate(time) {
 
   // 9. Proyección de Etiquetas 3D de Ciudades (throttled a 1 de cada 2 frames para cero DOM thrash)
   if (etiquetasCiudadesEl && snap && snap.lugares && frameIndex % 2 === 0) {
-    if (!mostrarCiudades) {
+    if (!mostrarCiudades || capaActual3D === 'subsuelo') {
       etiquetasCiudadesEl.style.display = 'none';
     } else {
       etiquetasCiudadesEl.style.display = 'block';

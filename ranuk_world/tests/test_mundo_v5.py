@@ -44,7 +44,7 @@ def test_migracion_v4_a_v5_y_snapshot():
     assert m2.estacion in ecology.ESTACIONES
 
     snap = m2.snapshot()
-    assert snap["version"] == 5
+    assert snap["version"] >= 5
     assert snap["estacion"] in ecology.ESTACIONES
     assert isinstance(snap["objetos_mundo"], list) and len(snap["objetos_mundo"]) >= 1
     assert isinstance(snap["interacciones"], list)

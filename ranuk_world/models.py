@@ -58,6 +58,8 @@ class Agente:
     reliquia: str = ""
     intelecto: float = 48.0
     nivel_cognitivo: str = "practico"
+    clan: str = ""
+    genoma: dict[str, Any] = field(default_factory=dict)
 
     def recordar(self, hecho: str) -> None:
         if not hecho:
@@ -76,6 +78,11 @@ class Edificio:
     ciudad: str = ""
     nivel: int = 1
     estilo: str = ""
+    integridad: float = 100.0
+    condicion: str = "impecable"  # impecable | envejecido | desgastado | deteriorado | en_obra
+    patina: str = ""              # "" | musgoso | enredaderas | ceniciento | cristalino | dorado | encantado | torcido | renacido | en_obra
+    anio_creacion: int = 0
+    clan_constructor: str = ""
 
 
 @dataclass
@@ -89,6 +96,26 @@ class Criatura:
     edad: int = 0
     vivo: bool = True
     mutacion: str = ""
+    sexo: str = "M"
+    genoma: dict[str, Any] = field(default_factory=dict)
+    generacion: int = 1
+    marina: bool = False
+
+
+@dataclass
+class Clan:
+    nombre: str
+    tipo: str = "linaje"  # linaje | constructores | mercaderes | pescadores | cazadores | mineros | culto_raro | sabios
+    ciudad: str = ""
+    color: str = "#64c8f0"
+    emblema: str = "🛡️"
+    caracter: str = ""
+    cohesion: float = 65.0
+    riqueza: float = 25.0
+    fundado_anio: int = 0
+    rivales: list[str] = field(default_factory=list)
+    aliados: list[str] = field(default_factory=list)
+    hazanas: int = 0
 
 
 @dataclass

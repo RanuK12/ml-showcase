@@ -88,7 +88,7 @@ def test_conductas_miticas():
     # al menos las criaturas existen y tienen conductas validas
     for c in m.criaturas:
         assert c.especie in m.especies
-        assert m.especies[c.especie]["conducta"] in ("simbiosis", "hibernacion", "caza")
+        assert m.especies[c.especie]["conducta"] in ("simbiosis", "hibernacion", "caza", "acuatica", "voladora", "manada", "rebano")
 
 
 def test_quantum_oracle_suma_probabilidades():

@@ -19,11 +19,11 @@ DB_PATH = os.path.expanduser(
 )
 
 # --- Simulación ---
-MAP_W, MAP_H = 64, 40
+MAP_W, MAP_H = 96, 60
 TICK_SECONDS = float(os.environ.get("RANUK_WORLD_TICK", "4.5"))
 DAYS_PER_YEAR = 24
 POP_INICIAL = 14
-POP_TECHO_DURO = 240
+POP_TECHO_DURO = 300
 POP_MAX = POP_TECHO_DURO
 AUTOSAVE_CADA = 10  # ticks
 
@@ -35,9 +35,9 @@ EVENTO_PROB_BASE = float(os.environ.get("RANUK_WORLD_EVENTO_PROB", "0.28"))  # p
 EVENTO_MUTAR_CADA = int(os.environ.get("RANUK_WORLD_MUTAR_CADA", "22"))  # crea nuevos eventos solo
 ARCO_PROB_BASE = float(os.environ.get("RANUK_WORLD_ARCO_PROB", "0.075"))
 MAX_ARCOS_ACTIVOS = 5
-MAX_CIUDADES = 14
+MAX_CIUDADES = 20
 MAX_FACCIONES = 8
-MIN_DIST_CIUDADES = 9
+MIN_DIST_CIUDADES = 10
 
 # --- Narrativa local (coste $0.00) ---
 OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")

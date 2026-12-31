@@ -21,6 +21,7 @@ from . import aprendizaje, chronicle, config as cfg, demiurge, history_book, per
 from .ai_brain import AIBrain
 from .events import DOMINIOS, combinaciones_teoricas
 from .quantum_sim import oracle as quantum_oracle
+from .sim import underground as _underground
 from .store import Store
 from .telegram_hub import TelegramHub, _cargar_credenciales_tg
 from .world import Mundo
@@ -1106,6 +1107,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "version": 4, "tick": snap.get("tick", 0), "determinista": snap.get("determinista", False)})
             return
 
+        if ruta == "/api/underground":
+            self._json(_underground.mapa_visible_para_cliente(SIM.mundo))
+            return
+
         if ruta == "/api/state":
             snap = SIM.snapshot()
             quantum = quantum_oracle.causalidad()
@@ -1119,6 +1124,8 @@ class Handler(BaseHTTPRequestHandler):
                 "biomas": SIM.mundo.biomas,
                 "rios": SIM.mundo.rios,
                 "fertilidad": SIM.mundo.fertilidad,
+                "minerales_mapa": getattr(SIM.mundo, "minerales_mapa", {}),
+                "subsuelo": _underground.mapa_visible_para_cliente(SIM.mundo),
                 "dominios": DOMINIOS,
                 "ancho": cfg.MAP_W,
                 "alto": cfg.MAP_H,

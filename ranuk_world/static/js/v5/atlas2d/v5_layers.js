@@ -9,29 +9,34 @@
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 export const META_ESTACION = {
-  primavera: { icono: '🌸', nombre: 'Primavera', tinte: 'rgba(118, 224, 136, 0.055)' },
-  verano:    { icono: '☀️', nombre: 'Verano',    tinte: 'rgba(255, 220, 110, 0.05)' },
-  otono:     { icono: '🍂', nombre: 'Otoño',     tinte: 'rgba(232, 136, 56, 0.095)' },
-  invierno:  { icono: '❄️', nombre: 'Invierno',  tinte: 'rgba(182, 222, 255, 0.13)' },
+  primavera:         { icono: '🌸', nombre: 'Primavera',               tinte: 'rgba(118, 224, 136, 0.055)', part: 'rgba(255,192,216,0.68)' },
+  verano:            { icono: '☀️', nombre: 'Verano',                  tinte: 'rgba(255, 220, 110, 0.05)',  part: 'rgba(255,235,140,0.45)' },
+  otono:             { icono: '🍂', nombre: 'Otoño',                   tinte: 'rgba(232, 136, 56, 0.095)',  part: 'rgba(238,140,62,0.68)' },
+  invierno:          { icono: '❄️', nombre: 'Invierno',                tinte: 'rgba(182, 222, 255, 0.13)',  part: 'rgba(240,248,255,0.75)' },
+  floracion_esporas: { icono: '🍄', nombre: 'Esporas Luminosas',       tinte: 'rgba(100, 240, 180, 0.11)',  part: 'rgba(112,255,192,0.82)' },
+  estio_ceniza:      { icono: '🌋', nombre: 'Estío de Ceniza',         tinte: 'rgba(217, 115, 72, 0.14)',   part: 'rgba(255,140,92,0.78)' },
+  bruma_violeta:     { icono: '🌫️', nombre: 'Marea de Bruma Violeta',  tinte: 'rgba(184, 132, 255, 0.14)',  part: 'rgba(212,172,255,0.78)' },
+  escarcha_cristal:  { icono: '💎', nombre: 'Escarcha de Cristal',     tinte: 'rgba(140, 230, 255, 0.14)',  part: 'rgba(188,245,255,0.85)' },
+  espejo_invertido:  { icono: '🪞', nombre: 'Espejo Invertido',        tinte: 'rgba(255, 148, 214, 0.12)',  part: 'rgba(255,176,228,0.82)' },
+  calma_aurea:       { icono: '✨', nombre: 'Calma Áurea',             tinte: 'rgba(255, 217, 102, 0.09)',  part: 'rgba(255,224,112,0.82)' },
 };
 
 export function dibujarEstacionOverlay2D(g, ancho, alto, z, estacion, time, particulasEst) {
-  const meta = META_ESTACION[estacion] || META_ESTACION.primavera;
+  const key = (typeof estacion === 'object' && estacion) ? (estacion.id || estacion.base || 'primavera') : (estacion || 'primavera');
+  const meta = META_ESTACION[key] || META_ESTACION.primavera;
   g.save();
   g.fillStyle = meta.tinte;
   g.fillRect(0, 0, ancho * z, alto * z);
 
-  // Pétalos (primavera), hojas (otoño) o copos (invierno)
-  if (estacion !== 'verano' && particulasEst && particulasEst.length) {
-    const col = estacion === 'invierno' ? 'rgba(240,248,255,0.72)'
-      : estacion === 'otono' ? 'rgba(238,140,62,0.68)'
-      : 'rgba(255,192,216,0.68)';
-    g.fillStyle = col;
+  // Partículas atmosféricas de estaciones base y anómalas
+  if (key !== 'verano' && particulasEst && particulasEst.length) {
+    g.fillStyle = meta.part || 'rgba(255,255,255,0.7)';
+    const radioBase = key === 'invierno' || key === 'escarcha_cristal' ? 0.095 : key === 'floracion_esporas' ? 0.11 : 0.08;
     for (const p of particulasEst) {
       const px = ((p.x + time * p.vx) % ancho + ancho) % ancho * z;
       const py = ((p.y + time * p.vy) % alto + alto) % alto * z;
       g.beginPath();
-      g.arc(px, py, Math.max(1.3, z * (estacion === 'invierno' ? 0.09 : 0.08)), 0, Math.PI * 2);
+      g.arc(px, py, Math.max(1.3, z * radioBase), 0, Math.PI * 2);
       g.fill();
     }
   }

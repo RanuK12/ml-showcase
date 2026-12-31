@@ -433,6 +433,8 @@
     <div class="hud-links">
       <button class="nav-chip activo" id="btn-vista-2d" onclick="cambiarVista('2d')">🗺 2D</button>
       <button class="nav-chip" id="btn-vista-3d" onclick="cambiarVista('3d')">🧊 3D</button>
+      <button class="nav-chip activo" id="btn-capa-sup" onclick="cambiarCapaMapa('superficie')" title="Ver capa de superficie">🌍 Sup.</button>
+      <button class="nav-chip" id="btn-capa-sub" onclick="cambiarCapaMapa('subsuelo')" title="Ver mundo bajo tierra descubrible">🕳️ Sub. <span id="sub-pct">0%</span></button>
       <a class="nav-chip" href="/historia">📖 Historia</a>
       <a class="nav-chip" href="/stats">📊 Stats</a>
     </div>
@@ -761,7 +763,7 @@
 </aside>
 
 <script type="module">
-import { MotorVectorial } from '/js/mundo_vector.js?v=51';
+import { MotorVectorial } from '/js/mundo_vector.js?v=70';
 import { escudoSVG, iconoDominioSVG, medidorCaosSVG } from '/js/vectores_svg.js?v=50';
 
 const $ = (id) => document.getElementById(id);
@@ -803,6 +805,8 @@ const motor = new MotorVectorial($('lienzo'), {
     if (full?.tick_segundos !== undefined) marcarRitmoDesdeSegs(full.tick_segundos);
     if (full?.telegram) pintarEstadoTG(full.telegram);
     if (full?.ai) pintarEstadoAI(full.ai);
+    if (full?.subsuelo) motor.setSubsuelo(full.subsuelo);
+    if (full?.minerales_mapa) { motor.mineralesMapa = full.minerales_mapa; window.__ranukMinerales = full.minerales_mapa; }
   },
   onSnapshot(s, fullState) {
     ultimoSnap = s;
@@ -811,10 +815,20 @@ const motor = new MotorVectorial($('lienzo'), {
     pintarMundoTab(s);
     pintarQuantumYLeyes(s);
     revisarFlash(s);
+    if (fullState?.subsuelo) motor.setSubsuelo(fullState.subsuelo);
+    if (fullState?.minerales_mapa) { motor.mineralesMapa = fullState.minerales_mapa; window.__ranukMinerales = fullState.minerales_mapa; }
+    // Recargar subsuelo ligero si cambió la versión
+    const vs = s.subsuelo_resumen?.version_subsuelo;
+    if (vs !== undefined && motor.subsuelo && vs !== motor.subsuelo.version_subsuelo) {
+      fetch('/api/underground').then(r => r.json()).then(sub => {
+        motor.setSubsuelo(sub);
+        if (mod3D?.establecerSubsuelo3D) mod3D.establecerSubsuelo3D(sub);
+      }).catch(() => {});
+    }
     // Compartir snapshot al motor 3D si está montado
     if (mod3D && mod3D.recibirSnapshot3D) {
-      const mData = fullState?.mapa ? { mapa: fullState.mapa, ancho: fullState.ancho, alto: fullState.alto }
-        : (motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto } : null);
+      const mData = fullState?.mapa ? { mapa: fullState.mapa, ancho: fullState.ancho, alto: fullState.alto, minerales_mapa: fullState.minerales_mapa, subsuelo: fullState.subsuelo }
+        : (motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, minerales_mapa: motor.mineralesMapa, subsuelo: motor.subsuelo } : null);
       mod3D.recibirSnapshot3D(s, mData);
     }
   },
@@ -987,6 +1001,19 @@ window.motor = motor;
 
 // ---------- Unificación 2D Vector ↔ 3D (instantáneo en la misma ventana) ----------
 
+let capaMapaActual = 'superficie';
+window.cambiarCapaMapa = (capa) => {
+  capaMapaActual = capa === 'subsuelo' ? 'subsuelo' : 'superficie';
+  $('btn-capa-sup')?.classList.toggle('activo', capaMapaActual === 'superficie');
+  $('btn-capa-sub')?.classList.toggle('activo', capaMapaActual === 'subsuelo');
+  motor.setCapaMapa(capaMapaActual);
+  if (mod3D?.establecerCapa3D) {
+    if (motor.subsuelo) mod3D.establecerSubsuelo3D?.(motor.subsuelo);
+    mod3D.establecerCapa3D(capaMapaActual);
+  }
+  mostrarToast(capaMapaActual === 'subsuelo' ? '🕳️ Capa: Mundo bajo tierra' : '🌍 Capa: Superficie', 1600);
+};
+
 window.cambiarVista = async (vista) => {
   if (vista !== '2d' && vista !== '3d') return;
   if (vista === vistaActual) return;
@@ -1007,15 +1034,16 @@ window.cambiarVista = async (vista) => {
     cont3d.style.display = 'block';
     try {
       if (!mod3D) {
-        mostrarToast('Cargando motor 3D PBR v6.0...');
-        mod3D = await import('/js/mundo3d.js?v=66');
+        mostrarToast('Cargando motor 3D PBR v7.0...');
+        mod3D = await import('/js/mundo3d.js?v=71');
         mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
           externo: true,
           x: cx,
           y: cy,
-          mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas, elevacion: motor.elevacion } : null,
+          mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas, elevacion: motor.elevacion, minerales_mapa: motor.mineralesMapa, subsuelo: motor.subsuelo } : null,
           snapshotInicial: ultimoSnap,
         });
+        if (capaMapaActual === 'subsuelo') mod3D.establecerCapa3D?.('subsuelo');
         window._cambiarCalidad3D = (n) => {
           mod3D?.establecerCalidad3D?.(n);
           try { $('sel-calidad-3d').value = n; } catch (_) {}
@@ -1158,10 +1186,13 @@ function pintarHUD(s) {
   }
 
   const hora = s.hora_dia ?? 12;
-  const icEst = { primavera:'🌸 Primavera', verano:'☀️ Verano', otono:'🍂 Otoño', invierno:'❄️ Invierno' }[s.estacion || 'primavera'] || '🌸';
+  const estInfo = s.estacion_info;
+  const icEst = estInfo ? `${estInfo.icono} ${estInfo.nombre}` : ({ primavera:'🌸 Primavera', verano:'☀️ Verano', otono:'🍂 Otoño', invierno:'❄️ Invierno' }[s.estacion || 'primavera'] || '🌸');
   const icC = { despejado:'☀️', nublado:'☁️', lluvia:'🌧', tormenta:'⛈', niebla:'🌫', calor:'🔥', helada:'❄️', viento:'🍃', aurora:'🌌' }[s.clima] || '☀️';
   const icH = (hora >= 20 || hora < 6) ? '🌙' : (hora < 8 ? '🌅' : (hora >= 18 ? '🌇' : '🌤'));
   $('reloj').textContent = `${icEst} · ${icC} ${s.clima} ${icH} · Año ${s.anio}`;
+  const subPct = s.subsuelo_resumen?.porcentaje_descubierto;
+  if (typeof subPct === 'number' && $('sub-pct')) $('sub-pct').textContent = `${subPct.toFixed(1)}%`;
 }
 
 function revisarFlash(s) {
@@ -1218,8 +1249,9 @@ function pintarArcosYBlueprints(s) {
 function pintarMundoTab(s) {
   const rec = s.recursos || {};
   const labels = [
-    ['comida', '🌾 Comida'], ['madera', '🪵 Madera'], ['piedra', '🪨 Piedra'],
-    ['metal', '⚒ Metal'], ['cristal', '💎 Cristal'], ['oro', '🪙 Oro'],
+    ['comida', '🌾 Comida'], ['pescado', '🐟 Pescado'], ['caza', '🏹 Caza'],
+    ['madera', '🪵 Madera'], ['piedra', '🪨 Piedra'], ['mineral', '⛏ Mineral'],
+    ['cristal', '💎 Cristal'], ['oro', '🪙 Oro'],
   ];
   $('grid-recursos').innerHTML = labels.map(([k, lbl]) =>
     `<div class="res-box"><span>${lbl}</span><b>${Math.round(rec[k] || 0)}</b></div>`
@@ -1227,15 +1259,43 @@ function pintarMundoTab(s) {
 
   const cius = (s.lugares || []).filter(l => l.ciudad && !l.caida);
   $('cnt-ciudades').textContent = cius.length;
-  $('lista-ciudades').innerHTML = cius.map(c => `
+  $('lista-ciudades').innerHTML = cius.map(c => {
+    const bal = Number(c.balanza_comercial || 0);
+    const minStr = (c.minerales_locales && c.minerales_locales.length) ? ` · ⛰ ${c.minerales_locales[0]}` : '';
+    return `
     <div class="card entity-row" onclick="enfocarMundo(${c.x + 0.5}, ${c.y + 0.5}, 28)">
       ${escudoSVG(c.nombre, '', '', 34)}
       <div class="entity-info">
-        <div class="entity-name">${esc(c.nombre)}</div>
-        <div class="entity-sub">${esc(c.especialidad || 'villa')} · ${c.obras || 0} obras · estabilidad ${Math.round(c.estabilidad || 70)}%</div>
+        <div class="entity-name">${esc(c.nombre)}${c.en_reconstruccion ? ' 🏗️' : ''}</div>
+        <div class="entity-sub">⚙️ ${esc(c.nivel_tec || 'Artesanal')} (${Math.round(c.tecnologia ?? 28)}%) · Bal ${bal >= 0 ? '+' : ''}${bal.toFixed(0)}${esc(minStr)}</div>
+        <div class="entity-sub">${esc(c.especialidad || 'villa')} · ${c.obras || 0} obras · est. ${Math.round(c.estabilidad || 70)}%</div>
       </div>
-    </div>
-  `).join('') || '<div class="card" style="color:var(--dim)">Sin ciudades aún.</div>';
+    </div>`;
+  }).join('') || '<div class="card" style="color:var(--dim)">Sin ciudades aún.</div>';
+
+  // v7.0: Clanes, Mercado/Pesca, Mitos y Subsuelo
+  let v7Box = $('v7-resumen-box');
+  if (!v7Box && $('lista-facciones')?.parentNode) {
+    v7Box = document.createElement('div');
+    v7Box.id = 'v7-resumen-box';
+    v7Box.style.marginTop = '10px';
+    $('lista-facciones').parentNode.appendChild(v7Box);
+  }
+  if (v7Box) {
+    const clanes = s.clanes || [];
+    const merc = s.mercado || {};
+    const mitos = s.mitos || [];
+    const sub = s.subsuelo_resumen || {};
+    const zrec = (s.zonas_reconstruccion || []).filter(z => z.estado !== 'renacida');
+    v7Box.innerHTML = `
+      <div class="card" style="margin-bottom:8px">
+        <div class="entity-name" style="margin-bottom:4px">🏴 Clanes (${clanes.length}) · 🕳️ Subsuelo ${Number(sub.porcentaje_descubierto || 0).toFixed(1)}%</div>
+        <div class="entity-sub">${clanes.slice(0, 6).map(cl => `${esc(cl.emblema || '🏴')} <b>${esc(cl.nombre)}</b>`).join(' · ') || '—'}</div>
+        <div class="entity-sub" style="margin-top:4px">⚖️ Comercio: vol. ${Math.round(merc.volumen_total || 0)} · Pesca ${merc.crisis_pesquera ? '⚠️ crisis' : '✅ activa'} (${merc.rutas_pesqueras || 0} rutas)</div>
+        ${zrec.length ? `<div class="entity-sub" style="margin-top:4px">🏗️ Reconstruyendo: ${zrec.map(z => esc(z.ciudad)).join(', ')}</div>` : ''}
+        ${mitos.length ? `<div class="entity-sub" style="margin-top:4px">📜 Mitos: ${mitos.slice(-3).map(mt => esc(mt.titulo)).join(' · ')}</div>` : ''}
+      </div>`;
+  }
 
   const facs = s.facciones || [];
   const miembrosPorFac = Object.create(null);
