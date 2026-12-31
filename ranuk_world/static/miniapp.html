@@ -267,7 +267,7 @@ window.toggle3D = async () => {
     cont3d.style.display = 'block';
     if (!mod3D) {
       toast('Cargando 3D…');
-      mod3D = await import('/js/mundo3d.js?v=61');
+      mod3D = await import('/js/mundo3d.js?v=65');
       mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
         externo: true, x: motor.cam.x, y: motor.cam.y,
         mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas, elevacion: motor.elevacion } : null,

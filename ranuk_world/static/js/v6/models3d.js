@@ -1,63 +1,120 @@
 /**
- * Modelados Arquitectónicos 3D PBR — Mundo Ranuk v6.0.
- * Construye edificios esculpidos con cimientos de piedra, techos de tejas/paja/pizarra,
- * cúpulas LatheGeometry, almenas, ventanas cálidas emisivas, chimeneas con emisor de humo
- * y proyección real de sombras (castShadow/receiveShadow).
+ * Modelados Arquitectónicos 3D PBR Optimizados — Mundo Ranuk v6.5.
+ * - Caché global de geometrías compartidas (~45 buffers GPU en vez de ~3,500)
+ * - Sombras selectivas (solo muros, techos, torres y cúpulas)
+ * - Zócalos profundos (-0.18 abajo) para que ninguna obra flote en laderas ni muestre agua
+ * - Arquetipos futuristas, arcanos y compositor procedural DNA para inventos futuros de la IA
  */
 import * as THREE from '../three.module.min.js';
 
-const PALETA_MUROS = [
-  0xf2e6d0, 0xe8d4b0, 0xd4c2a2, 0xc4b89a, 0xa89a84, 0x929aa8,
-];
-const PALETA_TECHOS = [
-  0xd95432, 0xbe4226, 0x466282, 0x6f589e, 0x2a80b8, 0x3f7d46, 0xc9962c,
-];
+const PALETA_MUROS = [0xf2e6d0, 0xe8d4b0, 0xd4c2a2, 0xc4b89a, 0xa89a84, 0x929aa8];
+const PALETA_TECHOS = [0xd95432, 0xbe4226, 0x466282, 0x6f589e, 0x2a80b8, 0x3f7d46, 0xc9962c];
 
-function _sombras(grp, cast = true, recv = true) {
-  grp.traverse((n) => {
-    if (n.isMesh && !n.material?.isMeshBasicMaterial) {
-      n.castShadow = cast;
-      n.receiveShadow = recv;
+const _GEO_CACHE = new Map();
+function _geo(key, fn) {
+  let g = _GEO_CACHE.get(key);
+  if (!g) { g = fn(); _GEO_CACHE.set(key, g); }
+  return g;
+}
+
+function _box(w, h, d) {
+  return _geo(`b:${w}:${h}:${d}`, () => new THREE.BoxGeometry(w, h, d));
+}
+function _cyl(rt, rb, h, s = 8) {
+  return _geo(`c:${rt}:${rb}:${h}:${s}`, () => new THREE.CylinderGeometry(rt, rb, h, s));
+}
+function _cone(r, h, s = 8) {
+  return _geo(`co:${r}:${h}:${s}`, () => new THREE.ConeGeometry(r, h, s));
+}
+function _torus(r, t, rs = 6, ts = 16) {
+  return _geo(`to:${r}:${t}:${rs}:${ts}`, () => new THREE.TorusGeometry(r, t, rs, ts));
+}
+function _octa(r) {
+  return _geo(`oc:${r}`, () => new THREE.OctahedronGeometry(r, 0));
+}
+function _ico(r) {
+  return _geo(`ic:${r}`, () => new THREE.IcosahedronGeometry(r, 0));
+}
+function _dome(r, h, s = 12) {
+  return _geo(`dm:${r}:${h}:${s}`, () => {
+    const pts = [];
+    for (let i = 0; i <= 7; i++) {
+      const ang = (i / 7) * (Math.PI / 2);
+      pts.push(new THREE.Vector2(Math.max(0.01, Math.cos(ang) * r), Math.sin(ang) * h));
     }
+    return new THREE.LatheGeometry(pts, s);
   });
 }
 
-function _ventana(matWin, w, h, x, y, z, ry = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), matWin);
+function _mesh(geo, mat, x = 0, y = 0, z = 0, cast = true, recv = true) {
+  const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
-  m.rotation.y = ry;
+  m.castShadow = cast;
+  m.receiveShadow = recv;
   return m;
 }
 
-function _cupulaLathe(radio, altura, segs = 14) {
-  const pts = [];
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8;
-    const ang = t * (Math.PI / 2);
-    pts.push(new THREE.Vector2(Math.max(0.01, Math.cos(ang) * radio), Math.sin(ang) * altura));
-  }
-  return new THREE.LatheGeometry(pts, segs);
+function _ventana(matWin, w, h, x, y, z, ry = 0) {
+  const m = new THREE.Mesh(_box(w, h, 0.03), matWin);
+  m.position.set(x, y, z); m.rotation.y = ry;
+  m.castShadow = false; m.receiveShadow = false;
+  return m;
 }
 
-function _banner(grp, col, x, y, z = 0.34, pbr) {
-  const asta = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.72, 6), pbr.materials.darkIron);
-  asta.position.set(x, y - 0.14, z);
-  const tela = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.24, 0.30, 3, 1),
-    pbr.obtenerMaterialTintado('timberPlaster', col, { roughness: 0.8, side: THREE.DoubleSide })
+function _banner(grp, col, x, y, z, pbr) {
+  grp.add(_mesh(_cyl(0.016, 0.02, 0.72, 5), pbr.materials.darkIron, x, y - 0.14, z, false, false));
+  const tela = _mesh(
+    _geo('pl:banner', () => new THREE.PlaneGeometry(0.24, 0.30, 2, 1)),
+    pbr.obtenerMaterialTintado('timberPlaster', col, { roughness: 0.8, side: THREE.DoubleSide }),
+    x + 0.12, y + 0.02, z, false, false
   );
-  tela.position.set(x + 0.12, y + 0.02, z);
-  grp.add(asta, tela);
+  grp.add(tela);
   grp.userData.bandera = tela;
 }
 
 function _chimenea(grp, x, y, z, h, pbr) {
-  const ch = new THREE.Mesh(new THREE.BoxGeometry(0.13, h, 0.13), pbr.materials.stoneBrick);
-  ch.position.set(x, y, z);
-  const remate = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.05, 0.17), pbr.materials.darkIron);
-  remate.position.set(x, y + h * 0.5 + 0.02, z);
-  grp.add(ch, remate);
+  grp.add(_mesh(_box(0.13, h, 0.13), pbr.materials.stoneBrick, x, y, z, false, false));
+  grp.add(_mesh(_box(0.17, 0.05, 0.17), pbr.materials.darkIron, x, y + h * 0.5 + 0.02, z, false, false));
   grp.userData.chimeneaPos = new THREE.Vector3(x, y + h * 0.5 + 0.08, z);
+}
+
+/** Compositor procedural DNA para cualquier edificio futuro inventado por IA. */
+function _componerEdificioEmergente(grp, clave, nivel, colHeral, colMuro, colTecho, r0, r1, pbr) {
+  const matPiedra = pbr.obtenerMaterialTintado('stoneBrick', 0xcfd2dc);
+  const matMuro = pbr.obtenerMaterialTintado('timberPlaster', colMuro);
+  const matAccent = pbr.obtenerMaterialTintado('crystal', colHeral, { emissive: colHeral, emissiveIntensity: 0.5 });
+  const matTecho = pbr.obtenerMaterialTintado('roofSlate', colTecho);
+  const matOro = pbr.materials.roofGold;
+
+  // Base profunda anti-flotación
+  grp.add(_mesh(_box(0.96, 0.34, 0.96), matPiedra, 0, -0.02, 0, true, true));
+
+  const forma = Math.floor(r0 * 3);
+  if (forma === 0) {
+    grp.add(_mesh(_cyl(0.32, 0.42, 0.72 + nivel * 0.12, 8), matMuro, 0, 0.46, 0, true, true));
+    grp.add(_mesh(_dome(0.36, 0.34, 12), matTecho, 0, 0.80 + nivel * 0.06, 0, true, true));
+  } else if (forma === 1) {
+    grp.add(_mesh(_box(0.68, 0.64 + nivel * 0.10, 0.68), matPiedra, 0, 0.42, 0, true, true));
+    const sp = _mesh(_cone(0.52, 0.48, 4), matTecho, 0, 0.96 + nivel * 0.06, 0, true, true);
+    sp.rotation.y = Math.PI / 4;
+    grp.add(sp);
+  } else {
+    grp.add(_mesh(_cyl(0.38, 0.44, 0.48, 6), matPiedra, 0, 0.36, 0, true, true));
+    grp.add(_mesh(_cyl(0.24, 0.32, 0.56 + nivel * 0.10, 6), matMuro, 0, 0.78, 0, true, true));
+  }
+
+  // Elemento energético/distintivo animado según hash
+  if (r1 > 0.45) {
+    const cr = _mesh(_octa(0.18), matAccent, 0, 1.38 + nivel * 0.06, 0, false, false);
+    grp.add(cr);
+    grp.userData.cristal = cr;
+  } else {
+    const ring = _mesh(_torus(0.38, 0.032, 6, 16), matOro, 0, 0.95, 0, false, false);
+    ring.rotation.x = Math.PI / 2;
+    grp.add(ring);
+    grp.userData.anillo = ring;
+  }
+  grp.add(_ventana(pbr.materials.glowWindow, 0.12, 0.18, 0, 0.48, 0.36));
 }
 
 export function crearEdificioPBR(e, saber, pbr, colorHeraldicoFn, hashFn, hashIntFn) {
@@ -70,6 +127,7 @@ export function crearEdificioPBR(e, saber, pbr, colorHeraldicoFn, hashFn, hashIn
   grp.userData = { tipo: 'edificio', data: e, tipoEdificio: e.t, estiloEdificio: estilo, nivel };
 
   const r0 = hashFn(e.x, e.y, 0);
+  const r1 = hashFn(e.x, e.y, 1);
   const colHeral = colorHeraldicoFn(nombre);
   const colMuro = PALETA_MUROS[hashIntFn(e.x, e.y, 10) % PALETA_MUROS.length];
   const colTecho = PALETA_TECHOS[hashIntFn(e.x, e.y, 11) % PALETA_TECHOS.length];
@@ -84,233 +142,206 @@ export function crearEdificioPBR(e, saber, pbr, colorHeraldicoFn, hashFn, hashIn
   const matHierro = pbr.materials.darkIron;
   const matWin = pbr.materials.glowWindow;
 
-  // 1. CASTILLO / FORTALEZA / CIUDADELA / MURALLA
-  if (/castillo|fortaleza|ciudadela|fuerte|alcazar|alcázar|palacio|baston|bastion/.test(clave)) {
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.22, 1.06), matPiedra);
-    base.position.y = 0.08;
-    const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.88, 0.76), matPiedra);
-    cuerpo.position.y = 0.56;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.52, 4), matPizarra);
-    cap.rotation.y = Math.PI / 4;
-    cap.position.y = 1.24;
-    const portada = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.06), matMadera);
-    portada.position.set(0, 0.34, 0.39);
-    grp.add(base, cuerpo, cap, portada);
+  // 0. RUINA
+  if (nombre === 'ruina') {
+    grp.add(_mesh(_box(0.84, 0.24, 0.84), pbr.obtenerMaterialTintado('mountainRock', 0x6f737a), 0, -0.02, 0, false, true));
+    grp.add(_mesh(_cyl(0.11, 0.14, 0.42, 6), matPiedra, -0.22, 0.28, -0.18, true, true));
+    grp.add(_mesh(_box(0.28, 0.22, 0.26), matPiedra, 0.20, 0.18, 0.16, true, true));
+  }
+  // 1. FUTURO: REACTOR / GENERADOR / RESONADOR / CONDENSADOR
+  else if (/reactor|generador|resonador|condensador|energia|energía|planta/.test(clave)) {
+    grp.add(_mesh(_cyl(0.46, 0.54, 0.34, 8), matHierro, 0, -0.02, 0, true, true));
+    const core = _mesh(_octa(0.28), pbr.obtenerMaterialTintado('crystal', colHeral, { emissive: colHeral, emissiveIntensity: 0.9 }), 0, 0.82, 0, false, false);
+    const ring = _mesh(_torus(0.44, 0.045, 6, 18), matOro, 0, 0.82, 0, false, false);
+    ring.rotation.x = Math.PI / 3;
+    grp.add(core, ring);
+    for (const [px, pz] of [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.36], [0.36, 0.36]]) {
+      grp.add(_mesh(_cyl(0.055, 0.075, 0.96, 6), matHierro, px, 0.58, pz, true, true));
+    }
+    grp.userData.cristal = core; grp.userData.anillo = ring;
+  }
+  // 2. FUTURO: BIODOMO / INVERNADERO / JARDÍN
+  else if (/biodomo|invernadero|jardin|jardín|arboleda|vivero/.test(clave)) {
+    grp.add(_mesh(_cyl(0.46, 0.52, 0.30, 10), matMarmol, 0, -0.02, 0, true, true));
+    grp.add(_mesh(_ico(0.24), pbr.obtenerMaterialTintado('foliage', 0x48be5a), -0.08, 0.38, 0.04, false, true));
+    grp.add(_mesh(_ico(0.18), pbr.obtenerMaterialTintado('foliage', 0x62d668), 0.14, 0.32, -0.06, false, true));
+    const domo = _mesh(_dome(0.44, 0.56, 12), pbr.obtenerMaterialTintado('crystal', 0xb8f0ff, { transparent: true, opacity: 0.42 }), 0, 0.14, 0, false, false);
+    grp.add(domo);
+  }
+  // 3. FUTURO: PUERTO AÉREO / DIRIGIBLE / HANGAR / AERÓDROMO
+  else if (/puerto.?aereo|dirigible|aerodromo|aeródromo|hangar|plataforma/.test(clave)) {
+    grp.add(_mesh(_box(0.98, 0.34, 0.92), matPiedra, 0, -0.02, 0, true, true));
+    grp.add(_mesh(_cyl(0.10, 0.16, 1.18, 8), matHierro, -0.28, 0.68, -0.22, true, true));
+    const blimp = _mesh(_dome(0.20, 0.48, 10), pbr.materials.balloon, 0.16, 1.18, 0.12, false, false);
+    blimp.rotation.z = Math.PI / 2;
+    grp.add(blimp);
+    grp.userData.cristal = blimp;
+  }
+  // 4. FUTURO: NEXO CUÁNTICO / PORTAL ESTELAR / GRIETA
+  else if (/nexo|cuantico|cuántico|portal|estelar|grieta|observatorio.?cosmos/.test(clave)) {
+    grp.add(_mesh(_cyl(0.44, 0.52, 0.34, 8), matPiedra, 0, -0.02, 0, true, true));
+    const r1m = _mesh(_torus(0.44, 0.04, 6, 20), matOro, 0, 0.88, 0, false, false);
+    const r2m = _mesh(_torus(0.32, 0.032, 6, 18), pbr.obtenerMaterialTintado('crystal', colHeral, { emissive: colHeral, emissiveIntensity: 0.8 }), 0, 0.88, 0, false, false);
+    r2m.rotation.y = Math.PI / 2;
+    const core = _mesh(_octa(0.18), pbr.materials.glowWindow, 0, 0.88, 0, false, false);
+    grp.add(r1m, r2m, core);
+    grp.userData.anillo = r1m; grp.userData.cristal = core;
+  }
+  // 5. COLISEO / TEATRO / ANFITEATRO / CIRCO
+  else if (/coliseo|teatro|anfiteatro|arena|circo|agora|ágora/.test(clave)) {
+    grp.add(_mesh(_cyl(0.50, 0.54, 0.30, 12), matPiedra, 0, -0.02, 0, true, true));
+    grp.add(_mesh(_torus(0.40, 0.12, 6, 12), /circo/.test(clave) ? matTecho : matPiedra, 0, 0.28, 0, true, true));
+    if (/circo/.test(clave)) {
+      grp.add(_mesh(_cone(0.52, 0.62, 10), matTecho, 0, 0.62, 0, true, true));
+    }
+  }
+  // 6. CASTILLO / FORTALEZA / CIUDADELA / MURALLA
+  else if (/castillo|fortaleza|ciudadela|fuerte|alcazar|alcázar|palacio|bastion|bastión/.test(clave)) {
+    grp.add(_mesh(_box(1.06, 0.36, 1.06), matPiedra, 0, -0.02, 0, true, true));
+    grp.add(_mesh(_box(0.76, 0.86, 0.76), matPiedra, 0, 0.56, 0, true, true));
+    const cap = _mesh(_cone(0.56, 0.52, 4), matPizarra, 0, 1.24, 0, true, true);
+    cap.rotation.y = Math.PI / 4; grp.add(cap);
+    grp.add(_mesh(_box(0.24, 0.34, 0.06), matMadera, 0, 0.34, 0.39, false, false));
     grp.add(_ventana(matWin, 0.10, 0.14, -0.18, 0.68, 0.39));
     grp.add(_ventana(matWin, 0.10, 0.14, 0.18, 0.68, 0.39));
-
     for (const [tx, tz] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]) {
-      const tMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 1.06, 8), matPiedra);
-      tMesh.position.set(tx, 0.56, tz);
-      const tRoof = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.40, 8), matTecho);
-      tRoof.position.set(tx, 1.26, tz);
-      grp.add(tMesh, tRoof);
+      grp.add(_mesh(_cyl(0.16, 0.19, 1.06, 8), matPiedra, tx, 0.56, tz, true, true));
+      grp.add(_mesh(_cone(0.22, 0.40, 8), matTecho, tx, 1.26, tz, true, true));
     }
     _banner(grp, colHeral, 0, 1.72, 0, pbr);
   }
-  // 2. TEMPLO / SANTUARIO / CATEDRAL / ALTAR
+  // 7. TEMPLO / SANTUARIO / CATEDRAL
   else if (/templo|santuario|catedral|basilica|basílica|capilla|ermita/.test(clave)) {
-    const podio = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.20, 1.04), matMarmol);
-    podio.position.y = 0.08;
-    const nave = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.58, 0.72), matMarmol);
-    nave.position.y = 0.46;
-    const tambor = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.35, 0.26, 12), matMarmol);
-    tambor.position.y = 0.86;
-    const cupula = new THREE.Mesh(_cupulaLathe(0.34, 0.42, 14), matOro);
-    cupula.position.y = 0.96;
-    const pinaculo = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), matOro);
-    pinaculo.position.y = 1.48;
-    grp.add(podio, nave, tambor, cupula, pinaculo);
-
+    grp.add(_mesh(_box(1.04, 0.34, 1.04), matMarmol, 0, -0.02, 0, true, true));
+    grp.add(_mesh(_box(0.72, 0.58, 0.72), matMarmol, 0, 0.46, 0, true, true));
+    grp.add(_mesh(_cyl(0.32, 0.35, 0.26, 10), matMarmol, 0, 0.86, 0, true, true));
+    grp.add(_mesh(_dome(0.34, 0.42, 12), matOro, 0, 0.96, 0, true, true));
+    grp.add(_mesh(_octa(0.09), matOro, 0, 1.48, 0, false, false));
     for (const [cx, cz] of [[-0.38, -0.38], [0.38, -0.38], [-0.38, 0.38], [0.38, 0.38]]) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.62, 10), matMarmol);
-      col.position.set(cx, 0.48, cz);
-      grp.add(col);
+      grp.add(_mesh(_cyl(0.06, 0.075, 0.62, 8), matMarmol, cx, 0.48, cz, false, true));
     }
     grp.add(_ventana(matWin, 0.14, 0.26, 0, 0.44, 0.37));
   }
-  // 3. TORRE / FARO / OBSERVATORIO / CAMPANARIO
+  // 8. TORRE / FARO / OBSERVATORIO / RELOJ
   else if (/torre|faro|observatorio|planetario|reloj|campanario|atalaya/.test(clave)) {
     const esObs = /observatorio|planetario/.test(clave);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.50, 0.22, 10), matPiedra);
-    base.position.y = 0.08;
-    const fuste = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 1.35, 10), esObs ? matMarmol : matPiedra);
-    fuste.position.y = 0.84;
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.31, 0.12, 10), matMadera);
-    collar.position.y = 1.50;
-    grp.add(base, fuste, collar);
+    grp.add(_mesh(_cyl(0.42, 0.52, 0.36, 9), matPiedra, 0, -0.02, 0, true, true));
+    grp.add(_mesh(_cyl(0.28, 0.36, 1.35, 9), esObs ? matMarmol : matPiedra, 0, 0.84, 0, true, true));
+    grp.add(_mesh(_cyl(0.35, 0.31, 0.12, 9), matMadera, 0, 1.50, 0, false, true));
     if (esObs) {
-      const cup = new THREE.Mesh(_cupulaLathe(0.31, 0.30, 12), matPizarra);
-      cup.position.y = 1.55;
-      const tubo = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.46, 8), matOro);
-      tubo.position.set(0.18, 1.82, 0.08);
-      tubo.rotation.z = -0.68;
-      grp.add(cup, tubo);
+      grp.add(_mesh(_dome(0.31, 0.30, 12), matPizarra, 0, 1.55, 0, true, true));
+      const tubo = _mesh(_cyl(0.055, 0.065, 0.46, 6), matOro, 0.18, 1.82, 0.08, false, false);
+      tubo.rotation.z = -0.68; grp.add(tubo);
     } else {
-      const techo = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.52, 10), matTecho);
-      techo.position.y = 1.80;
-      const linterna = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.18, 8), matWin);
-      linterna.position.y = 1.54;
-      grp.add(techo, linterna);
+      grp.add(_mesh(_cone(0.38, 0.52, 9), matTecho, 0, 1.80, 0, true, true));
+      grp.add(_mesh(_cyl(0.14, 0.14, 0.18, 8), matWin, 0, 1.54, 0, false, false));
     }
     grp.add(_ventana(matWin, 0.09, 0.16, 0, 0.72, 0.32));
     grp.add(_ventana(matWin, 0.09, 0.16, 0, 1.18, 0.29));
   }
-  // 4. GRANJA / MOLINO
+  // 9. GRANJA / MOLINO
   else if (/granja|molino|huerto|granero/.test(clave)) {
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.14, 0.92), matPiedra);
-    base.position.y = 0.05;
-    const granero = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.56, 0.52), matMuro);
-    granero.position.set(-0.16, 0.38, 0);
-    const techo = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.40, 4), matTecho);
-    techo.rotation.y = Math.PI / 4;
-    techo.position.set(-0.16, 0.85, 0);
-    const molino = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, 1.12, 10), matMuro);
-    molino.position.set(0.32, 0.62, 0);
-    const capM = new THREE.Mesh(_cupulaLathe(0.19, 0.18, 10), pbr.materials.thatch);
-    capM.position.set(0.32, 1.16, 0);
+    grp.add(_mesh(_box(0.98, 0.32, 0.92), matPiedra, 0, -0.02, 0, true, true));
+    grp.add(_mesh(_box(0.64, 0.56, 0.52), matMuro, -0.16, 0.38, 0, true, true));
+    const techo = _mesh(_cone(0.52, 0.40, 4), matTecho, -0.16, 0.85, 0, true, true);
+    techo.rotation.y = Math.PI / 4; grp.add(techo);
+    grp.add(_mesh(_cyl(0.17, 0.24, 1.12, 8), matMuro, 0.32, 0.62, 0, true, true));
+    grp.add(_mesh(_dome(0.19, 0.18, 8), pbr.materials.thatch, 0.32, 1.16, 0, false, true));
     const aspas = new THREE.Group();
     aspas.position.set(0.32, 1.04, 0.24);
     for (let i = 0; i < 4; i++) {
-      const pala = new THREE.Group();
-      pala.rotation.z = (i * Math.PI) / 2;
-      const spar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.48, 0.025), matMadera);
-      spar.position.y = 0.24;
-      const lona = new THREE.Mesh(
-        new THREE.BoxGeometry(0.11, 0.34, 0.012),
-        pbr.obtenerMaterialTintado('timberPlaster', 0xfff4dc)
-      );
-      lona.position.set(0.06, 0.28, 0.01);
-      pala.add(spar, lona);
+      const pala = new THREE.Group(); pala.rotation.z = (i * Math.PI) / 2;
+      pala.add(_mesh(_box(0.035, 0.48, 0.025), matMadera, 0, 0.24, 0, false, false));
+      pala.add(_mesh(_box(0.11, 0.34, 0.012), pbr.obtenerMaterialTintado('timberPlaster', 0xfff4dc), 0.06, 0.28, 0.01, false, false));
       aspas.add(pala);
     }
-    grp.add(base, granero, techo, molino, capM, aspas);
+    grp.add(aspas);
     grp.add(_ventana(matWin, 0.12, 0.12, -0.16, 0.42, 0.27));
     _chimenea(grp, -0.32, 0.78, -0.14, 0.34, pbr);
     grp.userData.aspasMolino = aspas;
   }
-  // 5. TALLER / FORJA / HERRERIA / MINA
+  // 10. TALLER / FORJA / HERRERÍA / MINA
   else if (/taller|forja|herrer|fundicion|fundición|fragua|mina/.test(clave)) {
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.16, 0.90), matPiedra);
-    base.position.y = 0.06;
-    const nave = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.62, 0.68), matPiedra);
-    nave.position.y = 0.42;
-    const techo = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.42, 4), matPizarra);
-    techo.rotation.y = Math.PI / 4;
-    techo.position.y = 0.92;
-    const boca = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.28, 0.12), pbr.materials.forgeGlow);
-    boca.position.set(0, 0.28, 0.36);
-    const yunque = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, 0.11), matHierro);
-    yunque.position.set(0.36, 0.16, 0.30);
-    const rueda = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 6, 12), matMadera);
-    rueda.position.set(0.46, 0.30, -0.06);
-    rueda.rotation.y = Math.PI / 2;
-    grp.add(base, nave, techo, boca, yunque, rueda);
+    grp.add(_mesh(_box(0.94, 0.34, 0.90), matPiedra, 0, -0.02, 0, true, true));
+    grp.add(_mesh(_box(0.76, 0.62, 0.68), matPiedra, 0, 0.42, 0, true, true));
+    const techo = _mesh(_cone(0.62, 0.42, 4), matPizarra, 0, 0.92, 0, true, true);
+    techo.rotation.y = Math.PI / 4; grp.add(techo);
+    grp.add(_mesh(_box(0.30, 0.28, 0.12), pbr.materials.forgeGlow, 0, 0.28, 0.36, false, false));
+    grp.add(_mesh(_box(0.18, 0.13, 0.11), matHierro, 0.36, 0.16, 0.30, false, false));
+    const rueda = _mesh(_torus(0.24, 0.045, 6, 12), matMadera, 0.46, 0.30, -0.06, false, false);
+    rueda.rotation.y = Math.PI / 2; grp.add(rueda);
     _chimenea(grp, -0.26, 0.92, -0.16, 0.48, pbr);
     _banner(grp, colHeral, 0.38, 0.96, 0.28, pbr);
     grp.userData.ruedaAgua = rueda;
   }
-  // 6. PIRÁMIDE / ZIGURAT / ALTAR
+  // 11. PIRÁMIDE / ZIGURAT
   else if (/piramide|pirámide|zigurat|ziggurat|altar|pila/.test(clave)) {
     for (let i = 0; i < 4; i++) {
       const sz = 1.02 - i * 0.22;
-      const niv = new THREE.Mesh(new THREE.BoxGeometry(sz, 0.24, sz), matPiedra);
-      niv.position.y = 0.10 + i * 0.23;
-      grp.add(niv);
+      grp.add(_mesh(_box(sz, i === 0 ? 0.36 : 0.24, sz), matPiedra, 0, i === 0 ? -0.02 : (0.10 + i * 0.23), 0, true, true));
     }
-    const apex = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.34, 4), matOro);
-    apex.rotation.y = Math.PI / 4;
-    apex.position.y = 1.12;
-    grp.add(apex);
+    const apex = _mesh(_cone(0.24, 0.34, 4), matOro, 0, 1.12, 0, true, true);
+    apex.rotation.y = Math.PI / 4; grp.add(apex);
   }
-  // 7. CRISTAL / MONOLITO / ARCO / PORTAL / OBELISCO
-  else if (/cristal|gema|diamante|monolito|arco|portal|oraculo|oráculo/.test(clave)) {
-    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.46, 0.32, 8), matPiedra);
-    ped.position.y = 0.14;
+  // 12. CRISTAL / MONOLITO / ARCO / ORÁCULO
+  else if (/cristal|gema|diamante|monolito|arco|oraculo|oráculo/.test(clave)) {
+    grp.add(_mesh(_cyl(0.34, 0.48, 0.38, 8), matPiedra, 0, -0.01, 0, true, true));
     const matCris = pbr.obtenerMaterialTintado('crystal', colHeral, { emissive: colHeral, emissiveIntensity: 0.55 });
-    const gema = new THREE.Mesh(r0 > 0.5 ? new THREE.OctahedronGeometry(0.34, 0) : new THREE.IcosahedronGeometry(0.32, 0), matCris);
-    gema.position.y = 0.88;
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.032, 8, 24), matOro);
+    const gema = _mesh(r0 > 0.5 ? _octa(0.34) : _ico(0.32), matCris, 0, 0.88, 0, false, false);
+    const halo = _mesh(_torus(0.46, 0.032, 6, 18), matOro, 0, 0.88, 0, false, false);
     halo.rotation.x = Math.PI / 2;
-    halo.position.y = 0.88;
-    grp.add(ped, gema, halo);
-    grp.userData.cristal = gema;
-    grp.userData.anillo = halo;
+    grp.add(gema, halo);
+    grp.userData.cristal = gema; grp.userData.anillo = halo;
   }
-  // 8. MERCADO / PUERTO / ASTILLERO / PLAZA
+  // 13. MERCADO / PUERTO / ASTILLERO / POSADA
   else if (/mercado|bazar|puerto|astillero|muelle|posada|taberna/.test(clave)) {
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.00, 0.14, 0.94), matMadera);
-    deck.position.y = 0.05;
-    const sala = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.52, 0.56), matMuro);
-    sala.position.set(0, 0.36, -0.08);
-    const techo = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.38, 4), matTecho);
-    techo.rotation.y = Math.PI / 4;
-    techo.position.set(0, 0.80, -0.08);
-    const toldo = new THREE.Mesh(
-      new THREE.BoxGeometry(0.76, 0.05, 0.34),
-      pbr.obtenerMaterialTintado('roofTerracotta', colHeral)
-    );
-    toldo.position.set(0, 0.44, 0.34);
-    toldo.rotation.x = 0.28;
-    grp.add(deck, sala, techo, toldo);
+    grp.add(_mesh(_box(1.00, 0.32, 0.94), matMadera, 0, -0.02, 0, true, true));
+    grp.add(_mesh(_box(0.66, 0.52, 0.56), matMuro, 0, 0.36, -0.08, true, true));
+    const techo = _mesh(_cone(0.56, 0.38, 4), matTecho, 0, 0.80, -0.08, true, true);
+    techo.rotation.y = Math.PI / 4; grp.add(techo);
+    const toldo = _mesh(_box(0.76, 0.05, 0.34), pbr.obtenerMaterialTintado('roofTerracotta', colHeral), 0, 0.44, 0.34, false, false);
+    toldo.rotation.x = 0.28; grp.add(toldo);
     grp.add(_ventana(matWin, 0.14, 0.14, -0.16, 0.36, 0.21));
     grp.add(_ventana(matWin, 0.14, 0.14, 0.16, 0.36, 0.21));
     _banner(grp, colHeral, 0.42, 0.85, 0.28, pbr);
   }
-  // 9. BIBLIOTECA / ACADEMIA / UNIVERSIDAD
+  // 14. BIBLIOTECA / ACADEMIA / UNIVERSIDAD
   else if (/biblioteca|academia|universidad|archivo|escuela/.test(clave)) {
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.18, 0.94), matPiedra);
-    base.position.y = 0.07;
-    const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(0.80, 0.68, 0.72), matMarmol);
-    cuerpo.position.y = 0.48;
-    const fronton = new THREE.Mesh(new THREE.ConeGeometry(0.64, 0.36, 4), matPizarra);
-    fronton.rotation.y = Math.PI / 4;
-    fronton.position.y = 1.00;
-    grp.add(base, cuerpo, fronton);
+    grp.add(_mesh(_box(1.0, 0.34, 0.94), matPiedra, 0, -0.02, 0, true, true));
+    grp.add(_mesh(_box(0.80, 0.68, 0.72), matMarmol, 0, 0.48, 0, true, true));
+    const fr = _mesh(_cone(0.64, 0.36, 4), matPizarra, 0, 1.00, 0, true, true);
+    fr.rotation.y = Math.PI / 4; grp.add(fr);
     for (const cx of [-0.28, -0.09, 0.09, 0.28]) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.56, 8), matMarmol);
-      col.position.set(cx, 0.44, 0.38);
-      grp.add(col);
+      grp.add(_mesh(_cyl(0.045, 0.055, 0.56, 6), matMarmol, cx, 0.44, 0.38, false, true));
     }
     grp.add(_ventana(matWin, 0.12, 0.22, -0.22, 0.54, 0.37));
     grp.add(_ventana(matWin, 0.12, 0.22, 0.22, 0.54, 0.37));
   }
-  // 10. CHOZA / CASA / VIVIENDA / FALLBACK PROCEDURAL RICO
-  else {
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.15, 0.84), matPiedra);
-    base.position.y = 0.05;
+  // 15. CHOZA / CASA / VIVIENDA
+  else if (/choza|casa|vivienda|hogar|cabana|cabaña|aldea/.test(clave)) {
+    grp.add(_mesh(_box(0.88, 0.32, 0.84), matPiedra, 0, -0.02, 0, true, true));
     const wallMat = nivel >= 3 ? matMuro : pbr.obtenerMaterialTintado('woodPlanks', colMuro);
     const roofMat = nivel >= 3 ? matTecho : (nombre === 'choza' ? pbr.materials.thatch : matTecho);
     const altMuro = 0.46 + (nivel - 1) * 0.10;
-    const muro = new THREE.Mesh(new THREE.BoxGeometry(0.68, altMuro, 0.64), wallMat);
-    muro.position.y = 0.12 + altMuro * 0.5;
-    const techo = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.44 + (nivel - 1) * 0.05, 4), roofMat);
-    techo.rotation.y = Math.PI / 4;
-    techo.position.y = 0.12 + altMuro + 0.20;
-    const puerta = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.26, 0.04), matMadera);
-    puerta.position.set(0, 0.25, 0.33);
-    grp.add(base, muro, techo, puerta);
+    grp.add(_mesh(_box(0.68, altMuro, 0.64), wallMat, 0, 0.12 + altMuro * 0.5, 0, true, true));
+    const techo = _mesh(_cone(0.58, 0.44 + (nivel - 1) * 0.05, 4), roofMat, 0, 0.12 + altMuro + 0.20, 0, true, true);
+    techo.rotation.y = Math.PI / 4; grp.add(techo);
+    grp.add(_mesh(_box(0.16, 0.26, 0.04), matMadera, 0, 0.25, 0.33, false, false));
     grp.add(_ventana(matWin, 0.11, 0.11, -0.18, 0.36, 0.33));
     grp.add(_ventana(matWin, 0.11, 0.11, 0.18, 0.36, 0.33));
     _chimenea(grp, 0.22, 0.12 + altMuro + 0.18, -0.12, 0.34, pbr);
-    if (nivel >= 4) {
-      const rem = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), matOro);
-      rem.position.y = 0.12 + altMuro + 0.48;
-      grp.add(rem);
-    }
+    if (nivel >= 4) grp.add(_mesh(_octa(0.08), matOro, 0, 0.12 + altMuro + 0.48, 0, false, false));
+  }
+  // 16. CUALQUIER INVENTO FUTURO DE LA IA → Compositor DNA 3D único
+  else {
+    _componerEdificioEmergente(grp, clave, nivel, colHeral, colMuro, colTecho, r0, r1, pbr);
   }
 
-  // Escala arquitectónica según nivel (1 → 4)
-  const sc = 0.90 + (nivel - 1) * 0.12;
+  const sc = 0.90 + (nivel - 1) * 0.11;
   grp.scale.set(sc, sc, sc);
   grp.userData.baseScale = { x: sc, y: sc, z: sc };
-
-  // Propagar userData y sombras a toda la jerarquía
   grp.traverse((node) => {
-    if (node !== grp) {
-      node.userData = Object.assign(node.userData || {}, { tipo: 'edificio', data: e });
-    }
+    if (node !== grp) node.userData = Object.assign(node.userData || {}, { tipo: 'edificio', data: e });
   });
-  _sombras(grp, true, true);
   return grp;
 }

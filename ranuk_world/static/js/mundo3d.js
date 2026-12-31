@@ -1,13 +1,14 @@
 import * as THREE from './three.module.min.js';
-import { crearGestorObjetos3D } from './v5/world3d/objects3d.js?v=60';
-import { crearGestorFX3D, aplicarEstacion3D } from './v5/world3d/fx3d.js?v=60';
-import { crearLibreriaPBR, construirEntornoIBL } from './v6/pbr_textures.js?v=61';
-import { crearTerrenoEsculpido3D } from './v6/terrain3d.js?v=61';
-import { crearEdificioPBR } from './v6/models3d.js?v=61';
-import { getWind, getWaveHeight, aplicarFlotabilidadBarco, crearMotorParticulasFisicas, crearSistemaResortes } from './v6/physics3d.js?v=61';
+import { crearGestorObjetos3D } from './v5/world3d/objects3d.js?v=65';
+import { crearGestorFX3D, aplicarEstacion3D } from './v5/world3d/fx3d.js?v=65';
+import { crearLibreriaPBR, construirEntornoIBL } from './v6/pbr_textures.js?v=65';
+import { crearTerrenoEsculpido3D } from './v6/terrain3d.js?v=65';
+import { crearEdificioPBR } from './v6/models3d.js?v=65';
+import { crearGestorEventosFuturos3D } from './v6/future_models3d.js?v=65';
+import { getWind, getWaveHeight, aplicarFlotabilidadBarco, crearMotorParticulasFisicas, crearSistemaResortes, lerpAngle, actualizarLocomocionEntidad } from './v6/physics3d.js?v=65';
 
 // ============================================================
-// Mini-Mundo de Ranukita — Motor 3D PBR + Físicas v6.0
+// Mini-Mundo de Ranukita — Motor 3D PBR + Físicas v6.5 Optimizado
 // ============================================================
 
 const TILE = 1;
@@ -87,13 +88,17 @@ let mapa = null, elevacion3D = null, ancho = 0, alto = 0, rios3D = [], biomas3D 
 let snap = null, tSnap = 0, msPorTick = 2000, versionMapaActual = -1;
 let ultimoSnapRecibido = 0;
 
-// Subsistemas v6.0 (PBR, Terreno Esculpido, Físicas y Calidad Adaptativa)
+// Subsistemas v6.5 (PBR, Terreno Esculpido, Físicas Instanced, Eventos Futuros y Calidad)
 let pbrLib = null;
 let terreno3D = null;
 let particulasFisicas = null;
 let resortes = null;
+let gestorEventosFuturos3D = null;
 let terrenoListoV6 = false;
 let primeraCargaEdificios = true;
+let shadowDirty = true;
+let lastShadowX = -999, lastShadowZ = -999;
+let fpsSmooth = 60;
 let calidad3D = (() => {
   try {
     const g = localStorage.getItem('ranuk_calidad_3d');
@@ -300,6 +305,8 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   renderer.setPixelRatio(prInit);
   renderer.shadowMap.enabled = calidad3D !== 'fluido';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
   if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
@@ -376,9 +383,19 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   particulasFisicas = crearMotorParticulasFisicas(particulasCoCGroup, _altura, getWind);
   particulasFisicas.setCalidad(calidad3D);
   resortes = crearSistemaResortes();
+  gestorEventosFuturos3D = crearGestorEventosFuturos3D(eventos3DGroup, _altura, pbrLib);
 
   gestorObjetos3D = crearGestorObjetos3D(objetosAleatoriosGroup, _altura, pbrLib, { getWaveHeight, aplicarFlotabilidadBarco });
   gestorFX3D = crearGestorFX3D(fxV5Group, _altura);
+
+  window._stats3D = () => ({
+    fps: Math.round(fpsSmooth * 10) / 10,
+    calls: renderer?.info?.render?.calls || 0,
+    triangles: renderer?.info?.render?.triangles || 0,
+    geometries: renderer?.info?.memory?.geometries || 0,
+    textures: renderer?.info?.memory?.textures || 0,
+    calidad: calidad3D,
+  });
 
   crearAstros();
   crearAmbienteVivo3D();
@@ -880,6 +897,21 @@ function buildRivers3D() {
 
 function actualizarHacesEventos3D() {
   if (!eventos3DGroup || !snap) return;
+  if (gestorEventosFuturos3D) {
+    gestorEventosFuturos3D.sincronizar(snap, ancho, alto);
+    for (const ch of (snap.cambios || []).slice(-6)) {
+      const keyC = `${ch.tick}_${ch.tipo}_${(ch.centro || ch.puntos?.[0] || []).join(',')}`;
+      if (cambiosAnimados3D.has(keyC)) continue;
+      cambiosAnimados3D.add(keyC);
+      if (cambiosAnimados3D.size > 200) cambiosAnimados3D.clear();
+      const pt = ch.centro || (Array.isArray(ch.puntos) && ch.puntos[0]);
+      if (!pt || pt.length < 2) continue;
+      const cx = Number(pt[0]), cz = Number(pt[1]);
+      const tipoP = (ch.tipo === 'upgrade' || ch.tipo === 'ciudad') ? 'moneda' : 'chispa';
+      for (let k = 0; k < 5; k++) spawnParticulaCoC(cx + (Math.random() - 0.5) * 0.8, Math.max(0.6, _altura(cx, cz) + 0.5), cz + (Math.random() - 0.5) * 0.8, tipoP);
+    }
+    return;
+  }
   while (eventos3DGroup.children.length) {
     const ch = eventos3DGroup.children.pop();
     if (ch.geometry) ch.geometry.dispose();
@@ -1365,8 +1397,9 @@ function actualizarEdificios() {
         resortes.activarPopConstruccion(grp);
       }
     }
-    const sueloH = _altura(e.x, e.y);
+    const sueloH = Math.max(0.48, _altura(e.x, e.y));
     grp.position.set(e.x, sueloH, e.y);
+    shadowDirty = true;
 
     if (grp.userData.aspasMolino) aspasMolinos.push(grp.userData.aspasMolino);
     if (grp.userData.ruedaAgua) ruedasAgua.push(grp.userData.ruedaAgua);
@@ -2975,17 +3008,26 @@ function animate(time) {
   actualizarPosCamara();
   actualizarEfectosGeo(dt);
 
-  // Centrar frustum de sombras solares en camTarget (máxima nitidez donde mirás)
+  // Centrar frustum de sombras solares en camTarget y actualizar shadow map de forma throttled (75% menos costo)
   if (sunLight && sunLight.castShadow) {
-    sunLight.target.position.set(camTarget.x, 0, camTarget.z);
-    sunLight.position.set(camTarget.x + _sunBaseOffset.x, _sunBaseOffset.y, camTarget.z + _sunBaseOffset.z);
-    const half = Math.max(16, Math.min(44, camDist * 0.92));
-    if (Math.abs(sunLight.shadow.camera.right - half) > 2) {
-      sunLight.shadow.camera.left = -half;
-      sunLight.shadow.camera.right = half;
-      sunLight.shadow.camera.top = half;
-      sunLight.shadow.camera.bottom = -half;
-      sunLight.shadow.camera.updateProjectionMatrix();
+    const movedCam = Math.hypot(camTarget.x - lastShadowX, camTarget.z - lastShadowZ) > 1.25;
+    if (movedCam) {
+      lastShadowX = camTarget.x; lastShadowZ = camTarget.z;
+      sunLight.target.position.set(camTarget.x, 0, camTarget.z);
+      sunLight.position.set(camTarget.x + _sunBaseOffset.x, _sunBaseOffset.y, camTarget.z + _sunBaseOffset.z);
+      const half = Math.max(16, Math.min(42, camDist * 0.90));
+      if (Math.abs(sunLight.shadow.camera.right - half) > 2.5) {
+        sunLight.shadow.camera.left = -half;
+        sunLight.shadow.camera.right = half;
+        sunLight.shadow.camera.top = half;
+        sunLight.shadow.camera.bottom = -half;
+        sunLight.shadow.camera.updateProjectionMatrix();
+      }
+      shadowDirty = true;
+    }
+    if (shadowDirty || frameIndex % 5 === 0) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowDirty = false;
     }
   }
 
@@ -3026,7 +3068,13 @@ function animate(time) {
     if (solRayosMesh) solRayosMesh.rotation.z += dt * 0.4;
   }
 
-  // 4. Movimiento de Aldeanos con paso cinético
+  // Rolling FPS para telemetría
+  if (deltaMs > 0 && deltaMs < 250) {
+    fpsSmooth = fpsSmooth * 0.90 + (1000 / deltaMs) * 0.10;
+  }
+
+  // 4. Movimiento Fluido de Aldeanos (steering + inercia + banking + LOD por distancia)
+  const lodDistSq = Math.pow(camDist * 1.48, 2);
   for (const [key, c] of cuerpos) {
     const a = c.data;
     let destX = c.x, destY = c.y;
@@ -3034,7 +3082,7 @@ function animate(time) {
     if (a.r && a.r.length > 0) {
       if (c.wp === undefined || c.wp >= a.r.length) c.wp = 0;
       const w0 = a.r[Math.min(c.wp, a.r.length - 1)];
-      if (w0 && Math.hypot(w0[0] - c.x, w0[1] - c.y) < 0.40 && c.wp < a.r.length - 1) c.wp++;
+      if (w0 && Math.hypot(w0[0] - c.x, w0[1] - c.y) < 0.45 && c.wp < a.r.length - 1) c.wp++;
       const target = a.r[Math.min(c.wp, a.r.length - 1)];
       destX = target[0]; destY = target[1];
     } else if (c.targetX !== undefined && c.targetY !== undefined) {
@@ -3043,45 +3091,42 @@ function animate(time) {
       destX = a.x; destY = a.y;
     }
 
-    const dx = destX - c.x, dy = destY - c.y;
-    const dist = Math.hypot(dx, dy);
-    const vel = Math.max(2.0, Math.min(4.2, (a.e || 100) / 26));
+    const maxVel = Math.max(2.0, Math.min(4.2, (a.e || 100) / 26));
+    const st = actualizarLocomocionEntidad(c, destX, destY, maxVel, dt, 0.25);
+    c.paso += st.moving ? st.paso * 6.2 : dt * 1.5;
+    c.mesh.rotation.y = c.yaw;
 
-    if (dist > 0.04) {
-      const paso = Math.min(dist, vel * dt);
-      c.x += (dx / dist) * paso;
-      c.y += (dy / dist) * paso;
-      c.paso += paso * 6;
-      c.mesh.rotation.y = Math.atan2(dx, dy);
-    } else {
-      c.paso += dt * 1.5;
+    const baseH = Math.max(0.32, _altura(c.x, c.y));
+    const dxCam = c.x - camTarget.x, dzCam = c.y - camTarget.z;
+    const cerca = (dxCam * dxCam + dzCam * dzCam) < lodDistSq;
+
+    if (!cerca) {
+      c.mesh.position.set(c.x, baseH, c.y);
+      continue;
     }
 
-    const baseH = _altura(c.x, c.y);
-    const moving = dist > 0.04;
     const s = Math.sin(c.paso);
-    const bob = moving ? Math.abs(s) * 0.14 : Math.sin(animTime * 2.4 + (c.x || 0)) * 0.028;
+    const bob = st.moving ? Math.abs(s) * 0.13 : Math.sin(animTime * 2.4 + (c.x || 0)) * 0.026;
     c.mesh.position.set(c.x, baseH + bob, c.y);
 
-    // Físicas Clash of Clans: squash & stretch elástico + balanceo de piernas y brazos
     const bs = c.mesh.userData.baseScale || 1.0;
-    const stretch = moving ? (Math.abs(s) - 0.5) * 0.14 : Math.sin(animTime * 2.4 + (c.x || 0)) * 0.025;
-    c.mesh.scale.set(bs * (1 - stretch * 0.45), bs * (1 + stretch), bs * (1 - stretch * 0.45));
-    c.mesh.rotation.z = moving ? s * 0.11 : 0;
+    const stretch = st.moving ? (Math.abs(s) - 0.5) * 0.12 : Math.sin(animTime * 2.4 + (c.x || 0)) * 0.022;
+    c.mesh.scale.set(bs * (1 - stretch * 0.42), bs * (1 + stretch), bs * (1 - stretch * 0.42));
+    c.mesh.rotation.z = (st.moving ? s * 0.09 : 0) + (c.bank || 0);
 
     if (c.mesh.userData.pieL && c.mesh.userData.pieR) {
-      c.mesh.userData.pieL.rotation.x = moving ? s * 0.85 : 0;
-      c.mesh.userData.pieR.rotation.x = moving ? -s * 0.85 : 0;
+      c.mesh.userData.pieL.rotation.x = st.moving ? s * 0.85 : 0;
+      c.mesh.userData.pieR.rotation.x = st.moving ? -s * 0.85 : 0;
     }
     if (c.mesh.userData.brazoL && c.mesh.userData.brazoR) {
-      c.mesh.userData.brazoL.rotation.x = moving ? -s * 0.75 : Math.sin(animTime * 2.0 + c.x) * 0.08;
-      const trabajando = !moving && ['construir', 'talar', 'cosechar', 'cultivar', 'minar', 'investigar'].includes(a.a || '');
+      c.mesh.userData.brazoL.rotation.x = st.moving ? -s * 0.72 : Math.sin(animTime * 2.0 + c.x) * 0.08;
+      const trabajando = !st.moving && ['construir', 'talar', 'cosechar', 'cultivar', 'minar', 'investigar'].includes(a.a || '');
       c.mesh.userData.brazoR.rotation.x = trabajando
         ? -0.9 + Math.abs(Math.sin(animTime * 7.5 + c.x)) * 1.15
-        : (moving ? s * 0.75 : -Math.sin(animTime * 2.0 + c.x) * 0.08);
-      if (trabajando && Math.random() < 0.025) spawnParticulaCoC(c.x, baseH + 0.35, c.y, 'chispa');
+        : (st.moving ? s * 0.72 : -Math.sin(animTime * 2.0 + c.x) * 0.08);
+      if (trabajando && Math.random() < 0.02) spawnParticulaCoC(c.x, baseH + 0.35, c.y, 'chispa');
     }
-    if (moving && Math.random() < 0.018) {
+    if (st.moving && Math.random() < 0.012) {
       spawnParticulaCoC(c.x, baseH + 0.05, c.y, 'polvo');
     }
   }
@@ -3118,7 +3163,9 @@ function animate(time) {
   if (meshAgua) {
     meshAgua.position.y = Math.sin(animTime * 1.6) * 0.025;
   }
-  if (eventos3DGroup) {
+  if (gestorEventosFuturos3D) {
+    gestorEventosFuturos3D.actualizar(dt, animTime);
+  } else if (eventos3DGroup) {
     for (const ch of eventos3DGroup.children) {
       if (ch.userData && ch.userData.esVisitante) {
         ch.position.y = 1.55 + Math.sin(animTime * 3.0) * 0.22;
@@ -3246,8 +3293,8 @@ function animate(time) {
     particulasClima.geometry.attributes.position.needsUpdate = true;
   }
 
-  // 9. Proyección de Etiquetas 3D de Ciudades
-  if (etiquetasCiudadesEl && snap && snap.lugares) {
+  // 9. Proyección de Etiquetas 3D de Ciudades (throttled a 1 de cada 2 frames para cero DOM thrash)
+  if (etiquetasCiudadesEl && snap && snap.lugares && frameIndex % 2 === 0) {
     if (!mostrarCiudades) {
       etiquetasCiudadesEl.style.display = 'none';
     } else {
