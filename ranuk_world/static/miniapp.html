@@ -30,7 +30,7 @@
   }
   #stage { position: fixed; inset: 0; bottom: 58px; overflow: hidden; }
   #lienzo { width: 100%; height: 100%; display: block; touch-action: none; }
-  #escena-3d { position: absolute; inset: 0; width: 100%; height: 100%; max-width: 100%; overflow: hidden; display: none; }
+  #escena-3d { position: absolute; inset: 0; width: 100%; height: 100%; max-width: 100%; overflow: hidden; display: none; background: #122338; }
 
   /* HUD superior móvil */
   #hud-top {
@@ -280,19 +280,40 @@ window.toggle3D = async () => {
     motor.pausarRender();
     $('lienzo').style.visibility = 'hidden';
     cont3d.style.display = 'block';
-    if (!mod3D) {
-      toast('Cargando 3D…');
-      mod3D = await import('/js/mundo3d.js?v=71');
-      mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
-        externo: true, x: motor.cam.x, y: motor.cam.y,
-        mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas, elevacion: motor.elevacion, minerales_mapa: motor.mineralesMapa, subsuelo: motor.subsuelo } : null,
-        snapshotInicial: ultimoSnap,
-      });
-      if (capaMob === 'subsuelo') mod3D.establecerCapa3D?.('subsuelo');
-    } else {
-      mod3D.reanudarMundo3D(motor.cam.x, motor.cam.y);
+    try {
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (!motor.mapa) {
+        const d = await (await fetch('/api/state')).json();
+        if (d.mapa) {
+          motor.mapa = d.mapa; motor.ancho = d.ancho; motor.alto = d.alto;
+          motor.rios = d.rios; motor.biomas = d.biomas; motor.elevacion = d.elevacion;
+          if (d.minerales_mapa) { motor.mineralesMapa = d.minerales_mapa; window.__ranukMinerales = d.minerales_mapa; }
+          if (d.subsuelo) motor.setSubsuelo(d.subsuelo);
+          if (d.snapshot) ultimoSnap = d.snapshot;
+        }
+      }
+      if (!mod3D) {
+        toast('Cargando 3D móvil…');
+        mod3D = await import('/js/mundo3d.js?v=72');
+        mod3D.iniciarMundo3D(cont3d, $('tooltip'), $('etiquetas-ciudades-3d'), {
+          externo: true, x: motor.cam.x, y: motor.cam.y,
+          mapaData: motor.mapa ? { mapa: motor.mapa, ancho: motor.ancho, alto: motor.alto, rios: motor.rios, biomas: motor.biomas, elevacion: motor.elevacion, minerales_mapa: motor.mineralesMapa, subsuelo: motor.subsuelo } : null,
+          snapshotInicial: ultimoSnap,
+        });
+        if (capaMob === 'subsuelo') mod3D.establecerCapa3D?.('subsuelo');
+      } else {
+        mod3D.reanudarMundo3D(motor.cam.x, motor.cam.y);
+      }
+      requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    } catch (err) {
+      console.error('Error iniciando 3D móvil:', err);
+      toast('3D no disponible aquí; volviendo a 2D');
+      vista = '2d';
+      $('btn-3d').textContent = '3D';
+      cont3d.style.display = 'none';
+      $('lienzo').style.visibility = 'visible';
+      motor.reanudarRender();
     }
-    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   } else {
     vista = '2d';
     $('btn-3d').textContent = '3D';

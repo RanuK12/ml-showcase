@@ -1,12 +1,12 @@
 import * as THREE from './three.module.min.js';
 import { crearGestorObjetos3D } from './v5/world3d/objects3d.js?v=66';
 import { crearGestorFX3D, aplicarEstacion3D } from './v5/world3d/fx3d.js?v=66';
-import { crearLibreriaPBR, construirEntornoIBL } from './v6/pbr_textures.js?v=71';
-import { crearTerrenoEsculpido3D } from './v6/terrain3d.js?v=71';
-import { crearEdificioPBR, crearCriaturaPBR } from './v6/models3d.js?v=71';
-import { crearGestorEventosFuturos3D } from './v6/future_models3d.js?v=71';
-import { getWind, getWaveHeight, aplicarFlotabilidadBarco, crearMotorParticulasFisicas, crearSistemaResortes, lerpAngle, actualizarLocomocionEntidad, actualizarVueloFisico } from './v6/physics3d.js?v=71';
-import { crearSubsuelo3D } from './v6/underground3d.js?v=71';
+import { crearLibreriaPBR, construirEntornoIBL } from './v6/pbr_textures.js?v=72';
+import { crearTerrenoEsculpido3D } from './v6/terrain3d.js?v=72';
+import { crearEdificioPBR, crearCriaturaPBR } from './v6/models3d.js?v=72';
+import { crearGestorEventosFuturos3D } from './v6/future_models3d.js?v=72';
+import { getWind, getWaveHeight, aplicarFlotabilidadBarco, crearMotorParticulasFisicas, crearSistemaResortes, lerpAngle, actualizarLocomocionEntidad, actualizarVueloFisico } from './v6/physics3d.js?v=72';
+import { crearSubsuelo3D } from './v6/underground3d.js?v=72';
 
 // ============================================================
 // Mini-Mundo de Ranukita — Motor 3D PBR + Físicas v6.5 Optimizado
@@ -100,12 +100,15 @@ let primeraCargaEdificios = true;
 let shadowDirty = true;
 let lastShadowX = -999, lastShadowZ = -999;
 let fpsSmooth = 60;
+const esMovil3D = (typeof window !== 'undefined' && window.innerWidth < 768) ||
+  (typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent));
 let calidad3D = (() => {
+  if (esMovil3D) return 'fluido';
   try {
     const g = localStorage.getItem('ranuk_calidad_3d');
     if (g === 'ultra' || g === 'alto' || g === 'fluido') return g;
   } catch (_) {}
-  return (typeof window !== 'undefined' && window.innerWidth < 640) ? 'fluido' : 'alto';
+  return 'alto';
 })();
 const chimeneasActivas = [];
 const _sunBaseOffset = new THREE.Vector3(24, 40, 18);
@@ -337,20 +340,35 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   }
   actualizarPosCamara();
 
-  // 3. Renderer WebGL con sombras suaves PCF y tone mapping ACES
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+  // 3. Renderer WebGL seguro para desktop y WebView móvil (Telegram iOS/Android)
+  renderer = new THREE.WebGLRenderer({
+    antialias: !esMovil3D,
+    alpha: false,
+    powerPreference: esMovil3D ? 'default' : 'high-performance',
+    preserveDrawingBuffer: false,
+  });
   renderer.setSize(rect.width, rect.height, false);
-  const prInit = calidad3D === 'ultra' ? Math.min(2, window.devicePixelRatio || 1) : (calidad3D === 'alto' ? Math.min(1.5, window.devicePixelRatio || 1) : 1);
+  const prInit = esMovil3D
+    ? Math.min(1.5, window.devicePixelRatio || 1)
+    : (calidad3D === 'ultra' ? Math.min(2, window.devicePixelRatio || 1) : (calidad3D === 'alto' ? Math.min(1.5, window.devicePixelRatio || 1) : 1));
   renderer.setPixelRatio(prInit);
-  renderer.shadowMap.enabled = calidad3D !== 'fluido';
+  renderer.shadowMap.enabled = !esMovil3D && calidad3D !== 'fluido';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMapping = esMovil3D ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
   if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
   }
+  renderer.domElement.addEventListener('webglcontextlost', (ev) => {
+    ev.preventDefault();
+    pausado3D = true;
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    pausado3D = false;
+    if (mapa) buildTerrain();
+  });
 
   if (!modoExterno3D) {
     const lienzoViejo = document.getElementById('lienzo');
@@ -371,11 +389,11 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   raycaster = new THREE.Raycaster();
   mouse = new THREE.Vector2();
 
-  // 4. Luces + entorno IBL (PMREM procedural) + sombras suaves dinámicas
-  ambientLight = new THREE.AmbientLight(0xfff4e0, 0.36);
+  // 4. Luces + entorno IBL (PMREM procedural solo desktop; evita pantalla negra en WKWebView)
+  ambientLight = new THREE.AmbientLight(0xfff4e0, esMovil3D ? 0.72 : 0.36);
   scene.add(ambientLight);
 
-  hemiLight = new THREE.HemisphereLight(0xfff8e8, 0x4a8a48, 0.72);
+  hemiLight = new THREE.HemisphereLight(0xfff8e8, 0x4a8a48, esMovil3D ? 0.98 : 0.72);
   scene.add(hemiLight);
 
   sunLight = new THREE.DirectionalLight(0xfff0cc, 1.55);
@@ -398,9 +416,11 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   moonLight.position.set(-30, 45, -20);
   scene.add(moonLight);
 
-  pbrLib = crearLibreriaPBR(renderer);
-  const envTex = construirEntornoIBL(renderer);
-  if (envTex) scene.environment = envTex;
+  pbrLib = crearLibreriaPBR(renderer, { mobile: esMovil3D });
+  if (!esMovil3D) {
+    const envTex = construirEntornoIBL(renderer);
+    if (envTex) scene.environment = envTex;
+  }
   terreno3D = crearTerrenoEsculpido3D(scene, pbrLib);
   subsuelo3D = crearSubsuelo3D(scene);
   if (subsueloData3D) subsuelo3D.construir(subsueloData3D);
@@ -448,6 +468,42 @@ export function iniciarMundo3D(contenedor, tooltipElement, etiquetasContainer, o
   canvas.addEventListener('mousemove', onMouseMove);
   canvas.addEventListener('dblclick', onDoubleClick);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
+  // Controles táctiles para celular (1 dedo: pan, 2 dedos: pinch-zoom + rotación, tap: enfocar)
+  let touchState = null;
+  canvas.addEventListener('touchstart', (e) => {
+    if (pausado3D) return;
+    if (e.touches.length === 1) {
+      touchState = { modo: 'pan', x: e.touches[0].clientX, y: e.touches[0].clientY, mov: false };
+    } else if (e.touches.length >= 2) {
+      const dx = e.touches[1].clientX - e.touches[0].clientX;
+      const dy = e.touches[1].clientY - e.touches[0].clientY;
+      touchState = { modo: 'pinch', dist: Math.hypot(dx, dy), ang: Math.atan2(dy, dx), mov: true };
+    }
+  }, { passive: true });
+  canvas.addEventListener('touchmove', (e) => {
+    if (pausado3D || !touchState) return;
+    e.preventDefault();
+    if (e.touches.length === 1 && touchState.modo === 'pan') {
+      const nx = e.touches[0].clientX, ny = e.touches[0].clientY;
+      const dx = nx - touchState.x, dy = ny - touchState.y;
+      if (Math.hypot(dx, dy) > 3) touchState.mov = true;
+      panCamara(dx, dy);
+      touchState.x = nx; touchState.y = ny;
+    } else if (e.touches.length >= 2) {
+      const dx = e.touches[1].clientX - e.touches[0].clientX;
+      const dy = e.touches[1].clientY - e.touches[0].clientY;
+      const nd = Math.hypot(dx, dy);
+      const na = Math.atan2(dy, dx);
+      if (touchState.modo === 'pinch' && touchState.dist > 5 && nd > 5) {
+        camDistGoal = Math.max(8, Math.min(95, camDistGoal * (touchState.dist / nd)));
+        camThetaGoal -= (na - touchState.ang) * 0.85;
+      }
+      touchState = { modo: 'pinch', dist: nd, ang: na, mov: true };
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => {
+    touchState = null;
+  }, { passive: true });
   window.addEventListener('mouseup', onMouseUp);
   window.addEventListener('resize', onResize);
   window.addEventListener('keydown', (e) => {
@@ -2870,12 +2926,12 @@ function actualizarCielo() {
   const esAtardecer = hora >= 17 && hora < 20;
 
   if (esNoche) {
-    scene.background.setHex(0x03050c);
-    scene.fog.color.setHex(0x03050c);
-    ambientLight.color.setHex(0x38486e);
-    ambientLight.intensity = 0.40;
+    scene.background.setHex(esMovil3D ? 0x0b1428 : 0x03050c);
+    scene.fog.color.setHex(esMovil3D ? 0x0e1930 : 0x03050c);
+    ambientLight.color.setHex(esMovil3D ? 0x7090c8 : 0x38486e);
+    ambientLight.intensity = esMovil3D ? 0.65 : 0.40;
     sunLight.intensity = 0.0;
-    moonLight.intensity = 0.55;
+    moonLight.intensity = esMovil3D ? 0.82 : 0.55;
     solMesh.visible = false;
     solCoronaMesh.visible = false;
     solRayosMesh.visible = false;

@@ -6,8 +6,8 @@
  * - Montañas esculpidas, bosques multi-especie sensibles al viento y ríos/caminos adheridos
  */
 import * as THREE from '../three.module.min.js';
-import { fbm2 } from './pbr_textures.js?v=65';
-import { getWind } from './physics3d.js?v=65';
+import { fbm2 } from './pbr_textures.js?v=72';
+import { getWind } from './physics3d.js?v=72';
 
 const AGUA = 0, ARENA = 1, PASTO = 2, BOSQUE = 3, PIEDRA = 4, MONTANA = 5;
 const OCEAN_Y = 0.20;
@@ -245,7 +245,7 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
   }
 
   function _construirSplatTexture(mapa, biomas) {
-    const texW = 1024;
+    const texW = calidadActual === 'fluido' ? 512 : 1024;
     const texH = Math.round(texW * (alto / ancho));
     const cv = document.createElement('canvas');
     cv.width = texW; cv.height = texH;
@@ -341,24 +341,29 @@ export function crearTerrenoEsculpido3D(scene, pbr) {
       opacity: 0.87,
     });
 
-    // Vertex wave animation 100% en GPU (0 actualizaciones CPU por frame)
-    matAgua.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = oceanUniforms.uTime;
-      shader.uniforms.uWaveAmp = oceanUniforms.uWaveAmp;
-      shader.uniforms.uCenter = oceanUniforms.uCenter;
-      shader.vertexShader =
-        'uniform float uTime;\nuniform float uWaveAmp;\nuniform vec2 uCenter;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-          float wxW = transformed.x + uCenter.x;
-          float wzW = transformed.z + uCenter.y;
-          float w1 = sin(wxW * 0.34 + uTime * 1.45) * 0.042;
-          float w2 = cos(wzW * 0.41 - uTime * 1.18 + wxW * 0.16) * 0.032;
-          float w3 = sin((wxW - wzW) * 0.62 + uTime * 2.05) * 0.018;
-          transformed.y += (w1 + w2 + w3) * uWaveAmp;`
-        );
-    };
+    // Vertex wave animation en GPU (omitida en modo fluido/móvil para máxima compatibilidad WebView)
+    if (calidadActual !== 'fluido') {
+      matAgua.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = oceanUniforms.uTime;
+        shader.uniforms.uWaveAmp = oceanUniforms.uWaveAmp;
+        shader.uniforms.uCenter = oceanUniforms.uCenter;
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            '#include <common>\nuniform float uTime;\nuniform float uWaveAmp;\nuniform vec2 uCenter;\n'
+          )
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+            float wxW = transformed.x + uCenter.x;
+            float wzW = transformed.z + uCenter.y;
+            float w1 = sin(wxW * 0.34 + uTime * 1.45) * 0.042;
+            float w2 = cos(wzW * 0.41 - uTime * 1.18 + wxW * 0.16) * 0.032;
+            float w3 = sin((wxW - wzW) * 0.62 + uTime * 2.05) * 0.018;
+            transformed.y += (w1 + w2 + w3) * uWaveAmp;`
+          );
+      };
+    }
 
     meshOceano = new THREE.Mesh(geo, matAgua);
     meshOceano.position.set((ancho - 1) * 0.5, OCEAN_Y, (alto - 1) * 0.5);

@@ -242,7 +242,7 @@ def test_tg_menu_paneles_y_keyboards():
 
     for vista in ("home", "historia", "mundo", "poderes", "control"):
         txt, kb = tg_menu.build_panel(vista, miniapp_url="", state_data=snap_fake)
-        assert isinstance(txt, str) and "MUNDO RANUK v5.0" in txt
+        assert isinstance(txt, str) and "MUNDO RANUK" in txt
         assert isinstance(kb, dict) and "inline_keyboard" in kb
         assert len(kb["inline_keyboard"]) >= 3
 

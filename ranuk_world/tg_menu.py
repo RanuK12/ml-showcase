@@ -209,13 +209,18 @@ def _resumen_estado_vivo(state_data: dict[str, Any] | None = None) -> tuple[str,
     tick_seg = float(state_data.get("tick_segundos", snap.get("tick_segundos", 0)) or 0)
     ritmo_txt = "⏸ Pausa" if tick_seg <= 0 else f"⏩ {int(round(state_data.get('anios_por_dia', 0) or 0)):,} años/día".replace(",", ".")
 
+    est_info = snap.get("estacion_info") if isinstance(snap.get("estacion_info"), dict) else {}
+    est_ico = str(est_info.get("icono") or _ICONO_ESTACION.get(est, "🌍"))
+    est_nom = _esc(est_info.get("nombre") or _NOMBRE_ESTACION.get(est, est.capitalize()))
+    sub_res = snap.get("subsuelo_resumen") if isinstance(snap.get("subsuelo_resumen"), dict) else {}
+    sub_pct = float(sub_res.get("porcentaje_descubierto") or 0.0)
     header = (
-        f"🌍 <b>MUNDO RANUK v5.0</b> · <i>{era}</i>\n"
+        f"🌍 <b>MUNDO RANUK v7.0</b> · <i>{era}</i>\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
         f"📅 <b>Año {anio:,}</b> · {est_ico} {est_nom} · {ritmo_txt}\n"
         f"👥 <b>{pob}</b> hab · 📊 RSI <b>{rsi}</b> · 🪙 <b>{oro}</b>\n"
         f"👑 <b>Autoridad:</b> {lider}\n"
-        f"🌀 Visitantes: <b>{visitantes}</b> · 🧭 Objetos vivos: <b>{objetos}</b>\n"
+        f"🌀 Visitantes: <b>{visitantes}</b> · 🧭 Objetos: <b>{objetos}</b> · 🕳️ Subsuelo: <b>{sub_pct:.1f}%</b>\n"
     ).replace(f"{anio:,}", f"{anio:,}".replace(",", "."))
     return header, snap
 

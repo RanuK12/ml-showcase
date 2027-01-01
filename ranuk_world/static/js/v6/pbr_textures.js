@@ -201,27 +201,30 @@ export function construirEntornoIBL(renderer) {
   }
 }
 
-export function crearLibreriaPBR(renderer) {
-  const maxAniso = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
+export function crearLibreriaPBR(renderer, opts = {}) {
+  const isMobile = !!opts.mobile;
+  const maxAniso = isMobile ? 1 : Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 4);
+  const tS = isMobile ? 64 : 128;
+  const tL = isMobile ? 128 : 256;
   const textures = {};
   const materials = {};
   const tintCache = new Map();
 
   // ---- 1. Texturas de Terreno & Naturaleza ----
-  textures.terrainBump = _genPixelTex(256, (u, v) => {
+  textures.terrainBump = _genPixelTex(tL, (u, v) => {
     const n = fbm2(u * 10, v * 10, 4, 10, 3);
     const micro = fbm2(u * 32, v * 32, 2, 32, 17);
     const val = (n * 0.68 + micro * 0.32) * 255;
     return [val, val, val];
   }, 18, 12, false, maxAniso);
 
-  textures.terrainRough = _genPixelTex(128, (u, v) => {
+  textures.terrainRough = _genPixelTex(tS, (u, v) => {
     const n = fbm2(u * 8, v * 8, 3, 8, 11);
     const val = (0.76 + n * 0.22) * 255;
     return [val, val, val];
   }, 14, 10, false, maxAniso);
 
-  textures.grass = _genPixelTex(128, (u, v) => {
+  textures.grass = _genPixelTex(tS, (u, v) => {
     const n = fbm2(u * 8, v * 8, 4, 8, 5);
     const blades = _valueNoisePeriodic(u * 32, v * 32, 32, 91);
     const t = n * 0.6 + blades * 0.4;
@@ -242,7 +245,7 @@ export function crearLibreriaPBR(renderer) {
     return [val, val * 1.02, val * 1.08];
   }, 2, 2, true, maxAniso);
 
-  textures.mountainRock = _genPixelTex(256, (u, v) => {
+  textures.mountainRock = _genPixelTex(tL, (u, v) => {
     const strata = Math.sin(v * Math.PI * 12 + fbm2(u * 5, v * 5, 3, 5, 61) * 4.2) * 0.5 + 0.5;
     const n = fbm2(u * 10, v * 10, 4, 10, 23);
     const crag = 1 - worley2(u * 7, v * 7, 7, 43);
@@ -274,7 +277,7 @@ export function crearLibreriaPBR(renderer) {
     return [185 + k * 70, 200 + k * 55, 178 + k * 65];
   }, 2, 2, true, maxAniso);
 
-  textures.waterNormal = _genNormalFromHeight(256, (u, v) => {
+  textures.waterNormal = _genNormalFromHeight(tL, (u, v) => {
     const n1 = fbm2(u * 6, v * 6, 4, 6, 101) * 0.62;
     const n2 = fbm2(u * 14 + 0.37, v * 14 + 0.61, 3, 14, 151) * 0.38;
     return n1 + n2;
@@ -428,11 +431,16 @@ export function crearLibreriaPBR(renderer) {
   materials.forgeGlow = new THREE.MeshStandardMaterial({
     color: 0xff7020, emissive: 0xff3b00, emissiveIntensity: 1.5, roughness: 0.35, metalness: 0.05,
   });
-  materials.crystal = new THREE.MeshPhysicalMaterial({
-    color: 0x64e0ff, emissive: 0x2088cc, emissiveIntensity: 0.45,
-    roughness: 0.14, metalness: 0.08, clearcoat: 1.0, clearcoatRoughness: 0.08,
-    transparent: true, opacity: 0.92,
-  });
+  materials.crystal = isMobile
+    ? new THREE.MeshStandardMaterial({
+        color: 0x64e0ff, emissive: 0x2088cc, emissiveIntensity: 0.55,
+        roughness: 0.20, metalness: 0.15, transparent: true, opacity: 0.90,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        color: 0x64e0ff, emissive: 0x2088cc, emissiveIntensity: 0.45,
+        roughness: 0.14, metalness: 0.08, clearcoat: 1.0, clearcoatRoughness: 0.08,
+        transparent: true, opacity: 0.92,
+      });
   materials.bark = new THREE.MeshStandardMaterial({
     color: 0x805432, map: textures.bark, bumpMap: textures.bark, bumpScale: 0.04, roughness: 0.92,
   });
